@@ -136,7 +136,7 @@ class FkNode(Node):
             'end_effector_frame', 'magician_link_gripper_core').value
         self.positions = {}
         self.kinematics = None
-        self.error = 'Menunggu /robot_description ...'
+        self.error = 'Waiting for /robot_description ...'
 
         latched = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL,
                              reliability=ReliabilityPolicy.RELIABLE)
@@ -160,7 +160,7 @@ class FkNode(Node):
             return None, self.error
         missing = [j for j in self.kinematics.moving_joints() if j not in self.positions]
         if missing:
-            return None, 'Menunggu /joint_states untuk: ' + ', '.join(missing)
+            return None, 'Waiting for /joint_states of: ' + ', '.join(missing)
         return self.kinematics.matrix(self.positions), ''
 
 

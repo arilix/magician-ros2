@@ -1,10 +1,10 @@
 # dobot_gazebo
 
-Simulasi Dobot Magician (4 DOF + gripper) di **Gazebo Fortress**, digerakkan dengan
-**slider rqt** (`rqt_joint_trajectory_controller`) lewat `ros2_control`. RViz tidak dibuka di sini:
-launch `visualization_v2` / `visualization_v3` (paket `dobot_visualization_tools_v2`) membuka RViz sendiri.
+Simulation of the Dobot Magician (4 DOF + gripper) in **Gazebo Fortress**, moved with the **rqt sliders**
+(`rqt_joint_trajectory_controller`) through `ros2_control`. RViz is not opened here: the `visualization_v2` /
+`visualization_v3` launch files (package `dobot_visualization_tools_v2`) open their own RViz.
 
-## Persiapan (sekali saja)
+## Setup (once)
 
 ```bash
 sudo apt update && sudo apt install ros-humble-rqt-joint-trajectory-controller
@@ -13,25 +13,24 @@ colcon build --packages-select dobot_gazebo
 source install/setup.bash
 ```
 
-Tanpa paket rqt itu, launch tetap menjalankan Gazebo dan mencetak perintah instalasi di atas.
+Without that rqt package the launch file still starts Gazebo and prints the install command above.
 
-## Menjalankan
+## Run
 
 ```bash
 ros2 launch dobot_gazebo sim.launch.py
 ```
 
-Dua jendela terbuka: Gazebo dan rqt. Di rqt: pilih `/controller_manager` dan
-`arm_controller` (biasanya terpilih otomatis), **tekan tombol power merah** untuk mengaktifkan,
-lalu geser slider. `speed scaling` mengatur kecepatan gerak. Menutup jendela Gazebo menghentikan semuanya.
+Two windows open: Gazebo and rqt. In rqt select `/controller_manager` and `arm_controller` (usually selected
+automatically), **press the red power button** to enable the sliders, then move them. `speed scaling` sets the speed of
+the motion. Closing the Gazebo window stops everything.
 
-Kalau ada mesin ROS 2 lain di jaringan yang sama (mis. simulasi Gazebo orang lain yang menerbitkan
-`/clock`), jalankan dulu `export ROS_DOMAIN_ID=42 ROS_LOCALHOST_ONLY=1` di setiap terminal.
-`ROS_DOMAIN_ID` tidak mengisolasi Gazebo itu sendiri: dua simulasi `dobot_world` di mesin yang sama saling
-terhubung lewat transport Gazebo (permintaan spawn bisa nyasar ke sim yang lain). Untuk menjalankan dua
-sim sekaligus, beri `IGN_PARTITION` berbeda di tiap terminal.
+If other ROS 2 machines are on the same network (for example somebody else's Gazebo simulation publishing `/clock`),
+run `export ROS_DOMAIN_ID=42 ROS_LOCALHOST_ONLY=1` in every terminal first. `ROS_DOMAIN_ID` does not isolate Gazebo
+itself: two `dobot_world` simulations on the same machine are connected through the Gazebo transport (a spawn request can
+end up in the other simulation). To run two simulations at once, give each terminal a different `IGN_PARTITION`.
 
-Tanpa rqt, perintah manual yang sama dengan yang dikirim slider:
+Without rqt, the same command the sliders send can be published by hand:
 
 ```bash
 ros2 topic pub -w 1 --once /arm_controller/joint_trajectory trajectory_msgs/msg/JointTrajectory \
@@ -39,71 +38,71 @@ ros2 topic pub -w 1 --once /arm_controller/joint_trajectory trajectory_msgs/msg/
     points: [{positions: [0.8, 0.5, 0.3, 1.0, 0.01], time_from_start: {sec: 3}}]}"
 ```
 
-## Matriks forward kinematics
+## Forward-kinematics matrix
 
-Launch terpisah dari `sim.launch.py`. Jalankan simulasi dulu, lalu di terminal lain:
+A separate launch file from `sim.launch.py`. Start the simulation first, then in another terminal:
 
 ```bash
 ros2 launch dobot_gazebo fk_matrix.launch.py
 ```
 
-Jendela kecil menampilkan matriks homogen 4×4 `T` dari `magician_base_link` ke
-`magician_link_gripper_core`, dan angkanya berubah real-time saat slider digeser. Kiri-atas 3×3 =
-orientasi, kolom kanan (tebal) = posisi dalam meter, baris bawah selalu `0 0 0 1`.
+A small window shows the 4×4 homogeneous matrix `T` from `magician_base_link` to `magician_link_gripper_core`; the
+numbers change in real time as the sliders move. Upper-left 3×3 = orientation, right column (bold) = position in metres,
+bottom row is always `0 0 0 1`.
 
-Matriks **dihitung dari sudut joint** (`/joint_states`) memakai rantai kinematika dari URDF
-(`/robot_description`, termasuk aturan mimic), bukan dibaca dari TF. Hasilnya cocok dengan TF
-`robot_state_publisher`. Karena hanya butuh dua topik itu, GUI ini juga jalan untuk robot asli.
+The matrix is **computed from the joint angles** (`/joint_states`) with the kinematic chain of the URDF
+(`/robot_description`, including the mimic rules), not read from TF. The result matches the TF of
+`robot_state_publisher`. Because it only needs those two topics, the GUI also works with the real robot.
 
-Frame bisa diganti lewat argumen, mis. untuk melihat matriks lengan bawah:
+The frame can be changed with an argument, for example to see the matrix of the forearm:
 
 ```bash
 ros2 launch dobot_gazebo fk_matrix.launch.py end_effector_frame:=magician_link_3
 ```
 
-Titik asal `magician_base_link` sama dengan yang dipakai `dobot_kinematics` (sumbu joint 1, setinggi
-bahu, 0,131 m di atas alas). Frame ujung adalah flange gripper (`magician_link_gripper_core`, ikut
-berputar dengan joint 4); belum ada offset ke ujung jari gripper.
+The origin `magician_base_link` is the one used by `dobot_kinematics` (axis of joint 1, at shoulder height, 0.131 m above
+the base plate). The end frame is the gripper flange (`magician_link_gripper_core`, which rotates with joint 4); there is no
+offset to the fingertips.
 
-## Slider
+## Sliders
 
-| Joint | Gerakan | Batas |
+| Joint | Motion | Limits |
 |---|---|---|
-| `magician_joint_1` | putar basis | ±125° |
-| `magician_joint_2` | lengan belakang | -5° … 90° |
-| `magician_joint_3` | lengan depan | -15° … 70° |
-| `magician_joint_4` | putar end-effector | ±150° |
-| `magician_joint_prismatic_l` | bukaan gripper (m) | 0 … 0.0135 |
+| `magician_joint_1` | base rotation | ±125° |
+| `magician_joint_2` | rear arm | -5° … 90° |
+| `magician_joint_3` | forearm | -15° … 70° |
+| `magician_joint_4` | end-effector rotation | ±150° |
+| `magician_joint_prismatic_l` | gripper opening (m) | 0 … 0.0135 |
 
-Batas diambil dari `dobot_description`. Sambungan parallelogram (`*_mimic_1`, `*_mimic_2`) dan rahang
-kanan gripper tidak punya slider: mengikuti joint masternya (posisi = −master).
+The limits come from `dobot_description`. The parallelogram joints (`*_mimic_1`, `*_mimic_2`) and the right gripper jaw
+have no slider: they follow their master joint (position = −master).
 
-## Catatan desain
+## Design notes
 
-- **Geometri sama dengan robot asli**: `urdf/magician_gazebo.urdf.xacro` meng-include
-  `dobot_description/model/magician.urdf.xacro` untuk panjang link, offset mesh, dan batas joint.
-  Yang ditambahkan: inersia, collision, `<ros2_control>`, dan jangkar ke `world`.
-- **Massa dan inersia adalah perkiraan kasar** (total ≈ 3,4 kg, inersia = kotak pembatas tiap link).
-  Cukup untuk robot yang dikontrol posisi, bukan untuk identifikasi dinamika.
-- **Kombinasi joint_2/joint_3 tertentu menabrak lantai** (gripper menjuntai ±10 cm di bawah
-  pergelangan). Itu fisika yang benar, bukan bug: joint akan berhenti dan tertahan kontak. Contoh pose
-  aman: `[0.8, 0.5, 0.3, 1.0, 0.01]`.
-- **RViz** (dari launch visualisasi) memakai `/joint_states` dari Gazebo, jadi selalu sama dengan Gazebo. Plugin
-  Gazebo melaporkan joint mimic sebagai `<nama>_mimic`; RViz tetap benar karena tag `<mimic>` di URDF
-  dipakai `robot_state_publisher`.
-- Collision gripper memakai kotak, bukan mesh: mesh visual gripper berisi submesh rusak (tanpa normal)
-  yang membuat Gazebo crash saat dipakai sebagai collision.
-- **Opsi xacro `finger_collision:=true`** memberi jaw kolisi berupa bantalan jari (8 × 9 × 25 mm, gesekan 1,5) sebagai ganti kotak
-  sebesar seluruh jaw; dipakai oleh `dobot_hand_teleop` untuk menjepit kubus. Bawaannya `false`: model world 1 tidak berubah.
-- **Jari gripper yang "menempel" di batas sendi (diperbaiki).** Jari yang berada tepat di batas sendinya (0 atau 0,0135 m, mis.
-  slider rqt di ujung) kadang tidak merespons perintah berikutnya sampai sendi lain bergerak; berlaku untuk batas mana pun. Di
-  model awal 6 dari 14 siklus tutup/buka acak macet, sekarang 16 dari 16 berhasil. Perbaikannya: robot yang di-spawn ke Gazebo
-  memakai batas jari 1 mm lebih longgar (xacro `jaw_physics_margin:=0.001`), sedangkan `/robot_description` (robot_state_publisher,
-  slider rqt) tetap 0 … 0,0135 m. Karena itu `sim.launch.py` me-spawn robot dari `-string` hasil xacro kedua, bukan dari
-  `-topic robot_description`.
-- **Lengan terlalu lamban (diperbaiki).** Plugin Gazebo menggerakkan sendi dengan `kecepatan = 0,1 × galat × update_rate`; pada
-  100 Hz tiap sendi seperti sistem orde-satu dengan konstanta waktu ±0,85 detik. `config/controllers.yaml` sekarang memakai
-  `update_rate: 1000` (konstanta waktu ±0,12 detik, terukur pada lompatan J2 0,5 rad). Akibatnya `/joint_states` terbit 1 kHz
-  (`ros2 topic hz /joint_states` menunjukkan ±1000).
-- Kontrol posisi di plugin Gazebo adalah P-controller kecepatan (`position_proportional_gain`
-  default 0,1); pelacakan trajectory 3 detik konvergen tepat ke target.
+- **Same geometry as the real robot**: `urdf/magician_gazebo.urdf.xacro` includes
+  `dobot_description/model/magician.urdf.xacro` for the link lengths, mesh offsets and joint limits. What is added:
+  inertias, collisions, `<ros2_control>` and an anchor to `world`.
+- **Mass and inertia are rough estimates** (total ≈ 3.4 kg, inertia = bounding box of each link). Good enough for a
+  position-controlled robot, not for dynamics identification.
+- **Some joint_2/joint_3 combinations hit the floor** (the gripper hangs about 10 cm below the wrist). That is correct
+  physics, not a bug: the joint stops and is held by the contact. A safe example pose: `[0.8, 0.5, 0.3, 1.0, 0.01]`.
+- **RViz** (from the visualization launch files) uses the `/joint_states` of Gazebo, so it always equals Gazebo. The Gazebo
+  plugin reports the mimic joints as `<name>_mimic`; RViz stays correct because `robot_state_publisher` uses the `<mimic>`
+  tags of the URDF.
+- The gripper collision uses boxes, not meshes: the visual gripper mesh contains broken submeshes (without normals) that
+  make Gazebo crash when used as collision.
+- **xacro option `finger_collision:=true`** gives the jaws a finger-pad collision (8 × 9 × 25 mm, friction 1.5) instead of a
+  box the size of the whole jaw; it is used by `dobot_hand_teleop` to grasp a cube. The default is `false`: the world 1
+  model does not change.
+- **Gripper finger that "sticks" at a joint limit (fixed).** A finger that sits exactly on its joint limit (0 or 0.0135 m,
+  for example the rqt slider at the end) sometimes does not respond to the next command until another joint moves; this
+  applies to either limit. In the initial model 6 of 14 random close/open cycles got stuck, now 16 of 16 work. The fix: the
+  robot spawned into Gazebo uses finger limits 1 mm wider (xacro `jaw_physics_margin:=0.001`), while `/robot_description`
+  (robot_state_publisher, rqt sliders) stays 0 … 0.0135 m. That is why `sim.launch.py` spawns the robot from the `-string`
+  of a second xacro expansion, not from `-topic robot_description`.
+- **Arm too slow (fixed).** The Gazebo plugin moves the joints with `velocity = 0.1 × error × update_rate`; at 100 Hz every
+  joint behaves like a first-order system with a time constant of about 0.85 s. `config/controllers.yaml` now uses
+  `update_rate: 1000` (time constant about 0.12 s, measured on a 0.5 rad step of J2). As a consequence `/joint_states` is
+  published at 1 kHz (`ros2 topic hz /joint_states` shows about 1000).
+- Position control in the Gazebo plugin is a velocity P-controller (`position_proportional_gain` default 0.1); tracking a
+  3-second trajectory converges exactly to the target.
