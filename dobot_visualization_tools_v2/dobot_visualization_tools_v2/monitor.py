@@ -27,8 +27,12 @@ from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
 from rclpy.serialization import deserialize_message
 from sensor_msgs.msg import JointState
 from std_msgs.msg import String
+from dobot_msgs.srv import GripperControl, GripperMove, SuctionCupControl
+from std_srvs.srv import SetBool, Trigger
+from trajectory_msgs.msg import JointTrajectory, JointTrajectoryPoint
 
 from . import theme
+from .control import ControlCard
 from .gl_view import SIDE, TOP, RegionShape, RobotView, ViewData
 from .kinematics import ArmParams, J3_ABSOLUTE, J3_RELATIVE
 from .model import LIMIT_PRESETS, MANUAL_LIMITS_DEG, URDF_LIMITS_DEG, MonitorModel
@@ -37,6 +41,12 @@ from .urdf_robot import UrdfRobot, load_link_meshes, tool_tip
 from .widgets import CrossCheckCard, FormulasCard, JointsCard, MatrixCard, ParamsPanel, TcpCard
 
 URDF_JOINTS = ('magician_joint_1', 'magician_joint_2', 'magician_joint_3', 'magician_joint_4')
+CONTROL_JOINTS = URDF_JOINTS + ('magician_joint_prismatic_l',)    # the 5 joints of /arm_controller/joint_trajectory
+GRIPPER_OPEN_M = 0.0135         # the bridge opens the gripper above 10 mm and closes it below 3.5 mm
+GRIPPER_CLOSE_M = 0.0
+SYNC_S = 0.3                    # first publish the present pose, so that the bridge follows every slider (it ignores old ones)
+BURST_S = 1.6                   # then repeat the target: the bridge sends it once the value has rested for ~0.25 s
+BURST_PERIOD_MS = 100
 REFRESH_MS = 40                 # 25 Hz is plenty for a display
 MIN_PROCESS_PERIOD = 0.009      # s: at most ~100 joint-state messages per second are processed (a simulation can publish 1 kHz)
 
@@ -63,6 +73,24 @@ class MonitorNode(Node):
         self.model.joint_names = [n.strip() for n in names.split(',') if n.strip()]
         self.initial_names = names
         self.on_description = lambda xml: None
+        # control of the REAL robot (through arm_bridge, which keeps the safety limits); off for a read-only monitor
+        self.control = bool(self.declare_parameter('control', False).value)
+        self.bridge_status, self.bridge_status_time, self.reply, self.reply_time = '', 0.0, '', 0.0
+        if self.control:
+            self.trajectory_pub = self.create_publisher(JointTrajectory, '/arm_controller/joint_trajectory', 10)
+            self.enable_client = self.create_client(SetBool, '/arm_bridge/enable')
+            self.stop_client = self.create_client(Trigger, '/arm_bridge/stop')
+            self.gripper_client = self.create_client(GripperControl, '/dobot_gripper_service')
+            self.gripper_move_client = self.create_client(GripperMove, '/dobot_gripper_move_service')
+            # time the pump needs for the whole stroke; a partial opening is a timed pulse (no position sensor)
+            self.gripper_full_s = float(self.declare_parameter('gripper_full_stroke_s', 0.5).value)
+            self.gripper_pos = None                              # estimated opening 0 (closed) .. 1 (open)
+            self.suction_client = self.create_client(SuctionCupControl, '/dobot_suction_cup_service')
+            self.last_gripper, self.last_suction = '', ''       # last command sent (there is no sensor)
+            self.suction_on = None
+            self.gripper_pulse = None                            # (change of g, seconds) of the last partial move
+            self.create_subscription(String, '/arm_bridge/status', self._on_bridge_status,
+                                     QoSProfile(depth=5, reliability=ReliabilityPolicy.BEST_EFFORT))
         self._topic_subs = []
         self._last_processed = 0.0
 
@@ -70,8 +98,18 @@ class MonitorNode(Node):
                              reliability=ReliabilityPolicy.RELIABLE)
         # Best effort so a read-only monitor can never slow a publisher down; deep enough to ride out a slow frame.
         self._stream_qos = QoSProfile(depth=100, reliability=ReliabilityPolicy.BEST_EFFORT)
-        self.create_subscription(String, 'robot_description', lambda msg: self.on_description(msg.data), latched)
+        self._latched = latched
+        self._description_sub = None
+        self.subscribe_description()
         self.subscribe(self.joint_topic, self.tcp_topic)
+
+    def subscribe_description(self):
+        """(Re)subscribe to the latched /robot_description: a late joiner sometimes misses the one message, so the
+        window asks again every few seconds until the model has arrived."""
+        if self._description_sub is not None:
+            self.destroy_subscription(self._description_sub)
+        self._description_sub = self.create_subscription(
+            String, 'robot_description', lambda msg: self.on_description(msg.data), self._latched)
 
     def subscribe(self, joint_topic, tcp_topic):
         for subscription in self._topic_subs:
@@ -96,6 +134,91 @@ class MonitorNode(Node):
         p = msg.pose.position
         self.model.on_driver_tcp(p.x, p.y, p.z)
 
+    # ---- control (only with control:=true) -----------------------------------------------------------------------
+    def _say(self, text):
+        """Short message under the status line (a refusal, a warning); it disappears after a few seconds."""
+        self.reply, self.reply_time = text, time.monotonic()
+
+    def _on_bridge_status(self, msg):
+        self.bridge_status, self.bridge_status_time = msg.data, time.monotonic()
+
+    def publish_positions(self, positions):
+        msg = JointTrajectory()
+        msg.joint_names = list(CONTROL_JOINTS)
+        point = JointTrajectoryPoint()
+        point.positions = [float(v) for v in positions]
+        point.time_from_start.sec = 1
+        msg.points = [point]
+        self.trajectory_pub.publish(msg)
+
+    def _call(self, client, request, label, then=None):
+        if not client.service_is_ready():
+            self._say(f'{label}: service not available (is arm_bridge running?)')
+            return
+
+        def done(future):
+            try:
+                reply = future.result()
+                # a success needs no message (the status line shows the new state); a refusal says why
+                self._say('' if reply.success else f'{label} refused: {reply.message}')
+                if reply.success and then is not None:
+                    then()
+            except Exception as exc:                # a dead service must not kill the monitor
+                self._say(f'{label}: {exc!r}')
+
+        client.call_async(request).add_done_callback(done)
+
+    def set_motion(self, on):
+        request = SetBool.Request()
+        request.data = bool(on)
+        self._call(self.enable_client, request, 'motion ON' if on else 'motion OFF')
+
+    def stop(self):
+        self._call(self.stop_client, Trigger.Request(), 'STOP')
+
+    def _full_gripper(self, state, then=None):
+        request = GripperControl.Request()
+        request.gripper_state = state
+        request.keep_compressor_running = False
+        self.gripper_pos = 1.0 if state == 'open' else 0.0
+        self.gripper_pulse = None
+        self.last_gripper = f'{state.upper()} (full) at {time.strftime("%H:%M:%S")}'
+        self._call(self.gripper_client, request, f'gripper {state}', then)
+
+    def _pulse_gripper(self, direction, seconds, target):
+        request = GripperMove.Request()
+        request.direction = direction
+        request.duration_s = float(seconds)
+        self.gripper_pulse = (target - (self.gripper_pos if self.gripper_pos is not None else 0.0), seconds)
+        self.gripper_pos = target
+        self.last_gripper = f'about {target * 100:.0f} % open (estimated) at {time.strftime("%H:%M:%S")}'
+        self._call(self.gripper_move_client, request, f'gripper {direction} {seconds:.2f} s')
+
+    def move_gripper_to(self, target):
+        """Gripper slider released at `target` (0 closed .. 1 open). The ends use the normal full-stroke service; in
+        between the pump runs for a time proportional to the distance, counted from the estimated position."""
+        target = min(max(float(target), 0.0), 1.0)
+        if target >= 0.97:
+            self._full_gripper('open')
+        elif target <= 0.03:
+            self._full_gripper('close')
+        elif self.gripper_pos is None:
+            # unknown start: close fully first (this fixes the reference), then open by the wanted part
+            self._say('gripper: position unknown, closing fully first to get a reference')
+            self._full_gripper('close', lambda: self._pulse_gripper('open', target * self.gripper_full_s, target))
+        else:
+            delta = target - self.gripper_pos
+            if abs(delta) < 0.03:
+                return
+            self._pulse_gripper('open' if delta > 0 else 'close', abs(delta) * self.gripper_full_s, target)
+
+    def set_suction(self, on):
+        request = SuctionCupControl.Request()
+        request.enable_suction = bool(on)
+        self.last_suction = f'{"ON" if on else "OFF"} at {time.strftime("%H:%M:%S")}'
+        self.suction_on = bool(on)
+        self._call(self.suction_client, request, f'suction {"on" if on else "off"}')
+
 
 class ViewFrame(QtWidgets.QFrame):
     def __init__(self, view):
@@ -108,6 +231,7 @@ class ViewFrame(QtWidgets.QFrame):
 
 class MonitorWindow(QtWidgets.QWidget):
     description_loaded = QtCore.pyqtSignal(object)
+    theme_toggle_requested = QtCore.pyqtSignal()
 
     def __init__(self, node):
         super().__init__()
@@ -127,9 +251,15 @@ class MonitorWindow(QtWidgets.QWidget):
 
         # header
         title = QtWidgets.QLabel('Dobot Magician  ·  Forward Kinematics')
-        title.setStyleSheet('font-size:19pt; font-weight:700;')
-        subtitle = QtWidgets.QLabel('Read-only monitor: it only reads topics and never sends commands to the robot '
-                                    '— safe to run together with the Control Panel.')
+        title.setStyleSheet('font-size:15pt; font-weight:600;')
+        if node.control:
+            subtitle_text = ('Monitor + control of the REAL robot: the Control card sends commands through arm_bridge '
+                             '(safety mode, table clearance and speed limit stay active). Clear the work area first.')
+        else:
+            subtitle_text = ('Read-only monitor: it only reads topics and never sends commands to the robot '
+                             '— safe to run together with the Control Panel.')
+        subtitle = QtWidgets.QLabel(subtitle_text)
+        subtitle.setWordWrap(True)
         subtitle.setStyleSheet(f'color:{theme.MUTED}; font-size:9.5pt;')
         heading = QtWidgets.QVBoxLayout()
         heading.setSpacing(2)
@@ -140,15 +270,18 @@ class MonitorWindow(QtWidgets.QWidget):
         self.badge.setMinimumWidth(150)
         self.badge.setAlignment(QtCore.Qt.AlignCenter)
         self.badge.setStyleSheet(f'background:{theme.CARD}; border:1px solid {theme.CARD_BORDER}; '
-                                 'border-radius:10px; padding:9px 16px; font-weight:700; font-size:11pt;')
+                                 'border-radius:4px; padding:6px 14px; font-weight:600; font-size:10pt;')
         self.freeze_button = QtWidgets.QPushButton('Freeze')
         self.freeze_button.setCheckable(True)
         self.freeze_button.toggled.connect(self._on_freeze)
         reference_button = QtWidgets.QPushButton('Set reference')
         reference_button.clicked.connect(self.model.set_reference)
+        self.theme_button = QtWidgets.QPushButton('Light mode' if theme.MODE == 'dark' else 'Dark mode')
+        self.theme_button.setToolTip('Switch between the dark and the light theme (remembered)')
+        self.theme_button.clicked.connect(self.theme_toggle_requested.emit)
         header = QtWidgets.QHBoxLayout()
         header.addLayout(heading, 1)
-        for widget in (self.badge, self.freeze_button, reference_button):
+        for widget in (self.badge, self.freeze_button, reference_button, self.theme_button):
             header.addWidget(widget, 0, QtCore.Qt.AlignVCenter)
 
         # cards
@@ -162,9 +295,13 @@ class MonitorWindow(QtWidgets.QWidget):
         self.params_panel = ParamsPanel(self.model.params, self.model.j3_mode, self.model.units, node.joint_topic,
                                         node.tcp_topic, node.initial_names, region_option=node.show_region)
 
+        self.control_card = ControlCard() if node.control else None
+        self._burst = None                          # (target positions, sync until, burst until)
+        self._cmd = None                            # (5 positions of the last command, valid until)
         left, middle, right = QtWidgets.QVBoxLayout(), QtWidgets.QVBoxLayout(), QtWidgets.QVBoxLayout()
-        for card in (self.joints, self.tcp, self.matrix):
-            left.addWidget(card)
+        for card in (self.joints, self.control_card, self.tcp, self.matrix):
+            if card is not None:
+                left.addWidget(card)
         left.addStretch(1)
         middle.addWidget(self.formulas, 1)
         middle.addWidget(self.cross)
@@ -180,8 +317,18 @@ class MonitorWindow(QtWidgets.QWidget):
         layout.setContentsMargins(14, 12, 14, 12)
         layout.setSpacing(10)
         layout.addLayout(header)
-        layout.addLayout(body, 1)
+        body_widget = QtWidgets.QWidget()
+        body_widget.setLayout(body)
+        body_widget.setMinimumHeight(1120 if node.control else 1020)          # smaller screens scroll instead of squeezing the cards
+        body.setContentsMargins(0, 0, 6, 0)
+        scroll = QtWidgets.QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QtWidgets.QFrame.NoFrame)
+        scroll.setWidget(body_widget)
+        layout.addWidget(scroll, 1)
         layout.addWidget(self.params_panel)
+        if node.control:                            # the real-robot window needs the height more than the settings
+            self.params_panel.setChecked(False)
 
         # wiring
         panel = self.params_panel
@@ -194,9 +341,22 @@ class MonitorWindow(QtWidgets.QWidget):
         panel.trail_cleared.connect(self.model.clear_trail)
         panel.region_toggled.connect(self._on_region_toggled)
         self.cross.align_requested.connect(self._on_align)
+        if self.control_card is not None:
+            self.joints.add_pneumatics()
+            self.tcp.add_pneumatics()
+            self.joints.gripper_bar.released.connect(self.node.move_gripper_to)
+            self.joints.suction_bar.toggled.connect(self.node.set_suction)
+            self.control_card.motion_requested.connect(self._on_motion_requested)
+            self.control_card.stop_requested.connect(self._on_stop)
+            for index, bar in enumerate(self.joints.bars):       # the bars of the Joints card are sliders, too
+                bar.dragged.connect(lambda deg, k=index: self._on_goto(k, deg))
+            self.burst_timer = QtCore.QTimer(self)
+            self.burst_timer.timeout.connect(self._burst_tick)
         self.description_loaded.connect(self._on_description_loaded)
         node.on_description = self.load_description
 
+        self._started = time.monotonic()
+        self._last_resubscribe = self._started
         self.timer = QtCore.QTimer(self)
         self.timer.timeout.connect(self.refresh)
         self.timer.start(REFRESH_MS)
@@ -231,10 +391,118 @@ class MonitorWindow(QtWidgets.QWidget):
         if self.model.align_to_driver():
             self.params_panel.set_params(self.model.params)
 
+    # ---- control of the real robot ---------------------------------------------------------------------------------
+    def _present5(self):
+        """The 5 joints as the robot is now (rad / m), or None."""
+        snap = self.model.snapshot(time.monotonic())
+        if snap is None or any(name not in snap.positions for name in URDF_JOINTS):
+            return None
+        return [float(snap.positions.get(name, 0.0)) for name in CONTROL_JOINTS]
+
+    def _base5(self, now):
+        """Start of a new command: the previous target while it still runs (so that − / + add up), else the present pose."""
+        if self._cmd is not None and now < self._cmd[1]:
+            return list(self._cmd[0])
+        return self._present5()
+
+    def _send(self, target5, now):
+        sync = SYNC_S if self._burst is None else 0.0     # a running burst has already made the bridge follow the sliders
+        self._burst = (target5, now + sync, now + sync + BURST_S)
+        self._cmd = (list(target5), now + sync + BURST_S + 3.0)
+        if sync:
+            self.node.publish_positions(self._present5() or target5)
+        if not self.burst_timer.isActive():
+            self.burst_timer.start(BURST_PERIOD_MS)
+
+    def _burst_tick(self):
+        now = time.monotonic()
+        if self._burst is None or now > self._burst[2]:
+            self._burst = None
+            self.burst_timer.stop()
+            return
+        target, sync_until, _ = self._burst
+        self.node.publish_positions((self._present5() or target) if now < sync_until else target)
+
+    def _joint_limits(self):
+        snap = self.model.snapshot(time.monotonic())
+        return None if snap is None else [(lo, hi) for lo, hi, _ in self._limits(snap)]
+
+    def _move_joint(self, i, value_deg):
+        now = time.monotonic()
+        base = self._base5(now)
+        limits = self._joint_limits()
+        if base is None or limits is None:
+            return
+        lo, hi = limits[i]
+        value_deg = min(max(value_deg, lo), hi)
+        target = list(base)
+        target[i] = math.radians(value_deg)
+        self._send(target, now)
+
+    def _on_goto(self, i, value_deg):
+        self._move_joint(i, value_deg)
+
+    def _on_motion_requested(self, on):
+        if on:
+            answer = QtWidgets.QMessageBox.question(
+                self, 'Enable motion', 'The real robot will follow the commands of this window and of rqt.\n\n'
+                'Is the area around the arm clear, and is the arm inside the safe ranges (homing done)?',
+                QtWidgets.QMessageBox.Yes | QtWidgets.QMessageBox.No, QtWidgets.QMessageBox.No)
+            if answer != QtWidgets.QMessageBox.Yes:
+                return
+        self._burst, self._cmd = None, None
+        self.node.set_motion(on)
+
+    def stop_control_timers(self):
+        if self.control_card is not None:
+            self.burst_timer.stop()
+
+    def _on_stop(self):
+        self._burst, self._cmd = None, None
+        self.node.stop()
+
+    def _refresh_control(self, snap, now):
+        node = self.node
+        age = now - node.bridge_status_time
+        text = node.bridge_status if node.bridge_status and age < 3.0 else ''
+        motion_on = 'motion=ON' in text
+        fields = dict(part.split('=', 1) for part in text.split() if '=' in part)
+        if not text:
+            status, colour = 'arm_bridge: no status (is the real_robot_sliders launch running?)', theme.RED
+        else:
+            alarms = fields.get('alarms', '[]')
+            detail = f"following {fields.get('following', 'none')}  ·  goal {fields.get('goal', '?')}"
+            if alarms not in ('[]', ''):
+                detail += f'  ·  ALARMS {alarms}'
+            if motion_on:
+                status, colour = f'Motion ON  ·  {detail}', theme.GREEN
+            else:
+                status, colour = 'Motion OFF (read only)', theme.ORANGE
+            if alarms not in ('[]', ''):
+                colour = theme.RED
+        if node.reply and now - node.reply_time < 8.0:
+            status += f'<br><span style="color:{theme.MUTED}">{node.reply[:110]}</span>'
+        usable = snap is not None and node.joint_topic == 'joint_states' and all(
+            name in snap.positions for name in URDF_JOINTS)
+        self.control_card.refresh(status, colour, motion_on)
+        joints = self.joints
+        joints.gripper_bar.set_state(node.gripper_pos)
+        joints.suction_bar.set_state(node.suction_on)
+        joints.gripper_bar.set_interactive(True)
+        joints.suction_bar.set_interactive(True)
+        self.tcp.set_pneumatics(node.gripper_pos, 'estimated opening, last command' if node.gripper_pos is not None
+                                else 'no command yet', node.suction_on,
+                                node.last_suction or 'no command yet', self.flash, now)
+        joints.gripper_text.setText(node.last_gripper or 'no command yet')
+        joints.suction_text.setText(node.last_suction or 'no command yet')
+        for bar in self.joints.bars:
+            bar.set_interactive(motion_on and usable and self.limit_preset == 'urdf')
+
     # ---- robot description (meshes are loaded off the GUI thread) -------------------------------------------------
     def load_description(self, xml):
         if xml == self.description:
             return
+        self.node.get_logger().info(f'robot description received ({len(xml)} bytes), loading the meshes')
         self.description = xml
         self.view_data.status = 'Loading robot model from /robot_description …'
 
@@ -251,6 +519,7 @@ class MonitorWindow(QtWidgets.QWidget):
         xml, robot, meshes = payload
         if xml != self.description:
             return
+        self.node.get_logger().info(f'robot model loaded: {len(meshes)} meshes')
         self.robot = robot
         self.view_data.meshes = meshes
         self.view_data.mesh_version += 1
@@ -324,9 +593,15 @@ class MonitorWindow(QtWidgets.QWidget):
     def refresh(self):
         now = time.monotonic()
         colour, text = self._badge(now)
-        self.badge.setText(f'<span style="color:{colour}">●</span>&nbsp; <span style="color:{colour}">{text}</span>')
+        self.badge.setText(f'<span style="color:{colour}">●&nbsp; {text}</span>')
 
+        if self.description is None and now - self._last_resubscribe > 4.0:
+            self._last_resubscribe = now
+            self.node.get_logger().warn('no /robot_description yet: subscribing again')
+            self.node.subscribe_description()
         snap = self.model.snapshot(now)
+        if self.control_card is not None:
+            self._refresh_control(snap, now)
         data = self.view_data
         data.params = self.model.params
         if snap is None:
@@ -351,7 +626,10 @@ class MonitorWindow(QtWidgets.QWidget):
         self.joints.refresh(snap, self.flash, now, self._limits(snap))
         self.tcp.refresh(snap, self.flash, now)
         self.matrix.refresh(snap, self.flash, now)
-        self.formulas.refresh(snap, self.model.params, self.model.j3_mode, self.flash, now)
+        pneumatics = None if not self.node.control else dict(
+            gripper=self.node.gripper_pos, pulse=self.node.gripper_pulse, suction=self.node.suction_on,
+            full_s=self.node.gripper_full_s)
+        self.formulas.refresh(snap, self.model.params, self.model.j3_mode, self.flash, now, pneumatics)
         self.cross.refresh(snap, urdf_tcp, self._urdf_tcp_label(), self.node.tcp_topic)
 
         data.snap = snap
@@ -383,8 +661,43 @@ def main(args=None):
     # slot happens to be running). The 100 ms timer below gives Python a chance to run the handler.
     signal.signal(signal.SIGINT, lambda *_: app.quit())
     signal.signal(signal.SIGTERM, lambda *_: app.quit())
+    settings = QtCore.QSettings('dobot_tools', 'fk_monitor')
+    theme.set_mode(str(settings.value('mode', 'dark')))
+    app.setStyleSheet(theme.STYLE)
     node = MonitorNode()
-    window = MonitorWindow(node)
+    holder = {}
+
+    def build(geometry=None, description=None):
+        window = MonitorWindow(node)
+        holder['window'] = window
+        window.theme_toggle_requested.connect(lambda: QtCore.QTimer.singleShot(0, switch_theme))
+        if node.model.frozen:                       # the model keeps its state, the new button has to show it
+            window.freeze_button.blockSignals(True)
+            window.freeze_button.setChecked(True)
+            window.freeze_button.setText('Resume')
+            window.freeze_button.blockSignals(False)
+        if description:
+            window.load_description(description)
+        if geometry is not None:
+            window.setGeometry(geometry)
+        else:
+            screen = app.primaryScreen().availableGeometry()
+            window.resize(min(1760, screen.width() - 40), min(980, screen.height() - 60))
+        window.show()
+
+    def switch_theme():
+        old = holder['window']
+        mode = 'light' if theme.MODE == 'dark' else 'dark'
+        theme.set_mode(mode)
+        settings.setValue('mode', mode)
+        app.setStyleSheet(theme.STYLE)
+        geometry, description = old.geometry(), old.description
+        old.timer.stop()
+        old.stop_control_timers()
+        old.hide()
+        old.deleteLater()
+        build(geometry, description)
+
     executor = SingleThreadedExecutor()
     executor.add_node(node)
     # The ROS callbacks run in their own thread (it sleeps while nothing arrives); the GUI thread only paints.
@@ -407,9 +720,7 @@ def main(args=None):
     watcher.timeout.connect(watch_ros)
     watcher.start(100)
 
-    screen = app.primaryScreen().availableGeometry()
-    window.resize(min(1760, screen.width() - 40), min(980, screen.height() - 60))
-    window.show()
+    build()
     code = app.exec_()
 
     if rclpy.ok():

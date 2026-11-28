@@ -184,12 +184,12 @@ class RobotView(QtWidgets.QOpenGLWidget):
         self._paint_grid(painter)
         region = self._region_path() if ready else None
         if region is not None:
-            painter.fillPath(region, QtGui.QColor(70, 230, 100, 55))
+            painter.fillPath(region, theme.with_alpha(theme.GREEN, 50))
         if image is not None:
             painter.drawImage(0, 0, image)
         if region is not None:
             painter.setBrush(QtCore.Qt.NoBrush)
-            painter.strokePath(region, self._pen(QtGui.QColor(100, 245, 130, 215), 1.6))
+            painter.strokePath(region, self._pen(theme.with_alpha(theme.GREEN, 210), 1.6))
         if ready:
             if self.mode == SIDE:
                 self._paint_side_overlay(painter)
@@ -247,7 +247,7 @@ class RobotView(QtWidgets.QOpenGLWidget):
         if pill:
             box = QtCore.QRectF(x - 5, point.y() - metrics.ascent() - 2, width + 10, metrics.height() + 4)
             painter.setPen(QtCore.Qt.NoPen)
-            painter.setBrush(QtGui.QColor(8, 12, 20, 190))
+            painter.setBrush(theme.with_alpha(theme.PLOT, 215))
             painter.drawRoundedRect(box, 5, 5)
         painter.setPen(QtGui.QColor(colour))
         painter.drawText(QtCore.QPointF(x, point.y()), text)
@@ -317,7 +317,7 @@ class RobotView(QtWidgets.QOpenGLWidget):
             width = painter.fontMetrics().horizontalAdvance(text)
             x = self.width() - 14 - width
             painter.setPen(QtCore.Qt.NoPen)
-            painter.setBrush(QtGui.QColor(100, 245, 130, 215))
+            painter.setBrush(theme.with_alpha(theme.GREEN, 210))
             painter.drawRoundedRect(QtCore.QRectF(x - 18, 11, 12, 12), 3, 3)
             painter.setPen(QtGui.QColor(theme.MUTED))
             painter.drawText(QtCore.QPointF(x, 21), text)
@@ -353,8 +353,8 @@ class RobotView(QtWidgets.QOpenGLWidget):
         self._label(painter, e0 + QtCore.QPointF(46, -26), f'J3 {fmt(math.degrees(th3), 1)}°', theme.GREEN, 9, bold=True, pill=True)
 
         # joint markers
-        for point, colour in ((shoulder, theme.BLUE), (elbow, theme.GREEN), (wrist, '#9aa7ba')):
-            painter.setPen(self._pen('#0b0f17', 1.5))
+        for point, colour in ((shoulder, theme.BLUE), (elbow, theme.GREEN), (wrist, theme.MUTED)):
+            painter.setPen(self._pen(theme.PLOT, 1.5))
             painter.setBrush(QtGui.QColor(colour))
             painter.drawEllipse(self.to_px(*point), 4.5, 4.5)
 
@@ -381,7 +381,7 @@ class RobotView(QtWidgets.QOpenGLWidget):
         self._label(painter, o + QtCore.QPointF(74 * math.cos(mid) - 18, -74 * math.sin(mid) + 4),
                     f'J1 {fmt(math.degrees(pose.j1), 1)}°', theme.VIOLET, 9, bold=True, pill=True)
         painter.setBrush(QtGui.QColor(theme.VIOLET))
-        painter.setPen(self._pen('#0b0f17', 1.5))
+        painter.setPen(self._pen(theme.PLOT, 1.5))
         painter.drawEllipse(o, 5, 5)
 
         if d.show_trail and len(d.trail) > 1:

@@ -3,10 +3,10 @@ import math
 
 from .kinematics import J3_RELATIVE
 from .numfmt import fmt
-from .theme import BLUE, MONO, MUTED, TEXT
+from . import theme
 
 
-def formulas_html(snap, params, j3_mode, flash, now):
+def formulas_html(snap, params, j3_mode, flash, now, pneumatics=None):
     def n(key, value, decimals=2, suffix=''):
         text = fmt(value, decimals) + suffix
         return f'<span style="color:{flash.colour(key, text, now)}">{text}</span>'
@@ -33,7 +33,7 @@ def formulas_html(snap, params, j3_mode, flash, now):
     rho, z = pose.rho, pose.z
 
     def head(text):
-        return f'<div style="color:{BLUE}; font-weight:700; margin-top:9px;">{text}</div>'
+        return f'<div style="color:{theme.BLUE}; font-weight:700; margin-top:9px;">{text}</div>'
 
     def line(text):
         return f'<div>{text}</div>'
@@ -72,6 +72,18 @@ def formulas_html(snap, params, j3_mode, flash, now):
         head('⑤ Homogeneous transform'),
         line('T = Rz(J1)·Tx(ρ)·Tz(z)·Rz(J4)'),
         line(f'T = Rz({j1d})·Tx({n("rho", rho)})·Tz({n("z", z)})·Rz({j4d})'),
-        line(f'<span style="color:{MUTED}">→ numeric result: matrix T in the card on the left</span>'),
+        line(f'<span style="color:{theme.MUTED}">→ numeric result: matrix T in the card on the left</span>'),
     ]
-    return f'<div style="color:{TEXT}; font-family:{MONO}; font-size:9.5pt;">' + ''.join(rows) + '</div>'
+    if pneumatics is not None:                      # real robot with control: the air-pump devices (no sensor)
+        g, pulse, suction, full_s = (pneumatics['gripper'], pneumatics['pulse'], pneumatics['suction'],
+                                     pneumatics['full_s'])
+        rows.append(head('⑥ Pneumatics (no sensor: last command)'))
+        rows.append(line('g = opening of the gripper, 0 % closed … 100 % open'))
+        if pulse is not None:
+            delta, seconds = pulse
+            rows.append(line(f't<sub>pulse</sub> = |Δg|·T<sub>full</sub> = {fmt(abs(delta), 2)}·{fmt(full_s, 2)} s '
+                             f'= {n("pulse", seconds, 2, " s")}'))
+        grip = '—' if g is None else f'{n("grip", g * 100, 0)} %'
+        rows.append(line(f'g = <b>{grip}</b> <span style="color:{theme.MUTED}">(estimated)</span>'))
+        rows.append(line(f'suction = <b>{"—" if suction is None else ("ON" if suction else "OFF")}</b>'))
+    return f'<div style="color:{theme.TEXT}; font-family:{theme.MONO}; font-size:9.5pt;">' + ''.join(rows) + '</div>'

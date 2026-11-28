@@ -1,5 +1,6 @@
 """Panels of the monitor window."""
 import math
+import time
 
 from PyQt5 import QtCore, QtGui, QtWidgets
 
@@ -48,22 +49,68 @@ class Card(QtWidgets.QFrame):
         super().__init__()
         self.setObjectName('card')
         self.root = QtWidgets.QVBoxLayout(self)
-        self.root.setContentsMargins(16, 12, 16, 14)
-        self.root.setSpacing(8)
-        text = f'<span style="font-weight:700; letter-spacing:1px;">{title.upper()}</span>'
+        self.root.setContentsMargins(14, 10, 14, 12)
+        self.root.setSpacing(6)
+        text = f'<span style="font-weight:600; color:{theme.TEXT};">{title}</span>'
         if subtitle:
-            text += f'&nbsp;&nbsp;<span style="font-weight:400;">·&nbsp; {subtitle}</span>'
-        self.root.addWidget(_label(text, colour=theme.MUTED, size=9))
+            text += f'&nbsp;&nbsp;<span style="font-weight:400;">{subtitle}</span>'
+        self.root.addWidget(_label(text, colour=theme.MUTED, size=9.5))
 
 
 class LimitBar(QtWidgets.QWidget):
     """Track from the lower to the upper limit with the zero mark, the current value and the limits as text."""
 
+    dragged = QtCore.pyqtSignal(float)          # target in degrees while the bar is dragged (only when interactive)
+    DRAG_ROW = 26                               # only the track row reacts, not the limit labels below it
+
     def __init__(self, colour):
         super().__init__()
         self.colour = colour
         self.value = self.lo = self.hi = None
+        self.interactive = False                # set by the window: the robot may be commanded from this bar
+        self._drag = None                       # value under the mouse while dragging
+        self._last_emit = 0.0
         self.setMinimumSize(140, 42)
+
+    def set_interactive(self, on):
+        on = bool(on)
+        if on != self.interactive:
+            self.interactive = on
+            self._drag = None if not on else self._drag
+            self.setCursor(QtCore.Qt.PointingHandCursor if on else QtCore.Qt.ArrowCursor)
+            self.setToolTip('Drag to move this joint (the robot follows slowly, inside the safe range)' if on else '')
+            self.update()
+
+    def _value_at(self, x):
+        x0, x1 = 8.0, self.width() - 8.0
+        t = min(1.0, max(0.0, (x - x0) / ((x1 - x0) or 1.0)))
+        return self.lo + t * (self.hi - self.lo)
+
+    def mousePressEvent(self, event):
+        if self.interactive and self.value is not None and event.button() == QtCore.Qt.LeftButton \
+                and event.pos().y() <= self.DRAG_ROW:
+            self._drag = self._value_at(event.pos().x())
+            self._emit(True)
+            self.update()
+
+    def mouseMoveEvent(self, event):
+        if self._drag is not None:
+            self._drag = self._value_at(event.pos().x())
+            self._emit(False)
+            self.update()
+
+    def mouseReleaseEvent(self, event):
+        if self._drag is not None:
+            self._drag = self._value_at(event.pos().x())
+            self._emit(True)
+            self._drag = None
+            self.update()
+
+    def _emit(self, force):
+        now = time.monotonic()
+        if force or now - self._last_emit > 0.06:      # at most ~16 commands per second while dragging
+            self._last_emit = now
+            self.dragged.emit(float(self._drag))
 
     def set_value(self, value, lo, hi):
         if (value, lo, hi) != (self.value, self.lo, self.hi):
@@ -82,20 +129,25 @@ class LimitBar(QtWidgets.QWidget):
             return x0 + (x1 - x0) * min(1.0, max(0.0, (v - self.lo) / span))
 
         painter.setPen(QtCore.Qt.NoPen)
-        painter.setBrush(QtGui.QColor('#243044'))
+        painter.setBrush(QtGui.QColor(theme.GRID_STRONG))
         painter.drawRoundedRect(QtCore.QRectF(x0, y - 3, x1 - x0, 6), 3, 3)
-        outside = not (self.lo <= self.value <= self.hi)
+        shown = self.value if self._drag is None else self._drag
+        outside = not (self.lo <= shown <= self.hi)
         colour = QtGui.QColor(theme.RED if outside else self.colour)
         origin = at(0.0) if self.lo < 0 < self.hi else x0
         painter.setBrush(colour)
-        a, b = sorted((origin, at(self.value)))
+        a, b = sorted((origin, at(shown)))
         painter.drawRoundedRect(QtCore.QRectF(a, y - 3, max(b - a, 1.0), 6), 3, 3)
         if self.lo < 0 < self.hi:
-            painter.setBrush(QtGui.QColor('#5b6b85'))
+            painter.setBrush(QtGui.QColor(theme.MUTED))
             painter.drawRect(QtCore.QRectF(origin - 0.5, y - 6, 1.5, 12))
         painter.setBrush(colour)
         painter.setPen(QtGui.QPen(QtGui.QColor(theme.CARD), 2))
-        painter.drawEllipse(QtCore.QPointF(at(self.value), y), 6, 6)
+        painter.drawEllipse(QtCore.QPointF(at(shown), y), 7 if self.interactive else 6, 7 if self.interactive else 6)
+        if self._drag is not None:                      # while dragging, the real position stays visible as a ring
+            painter.setBrush(QtCore.Qt.NoBrush)
+            painter.setPen(QtGui.QPen(QtGui.QColor(theme.MUTED), 1.5))
+            painter.drawEllipse(QtCore.QPointF(at(self.value), y), 5, 5)
 
         painter.setPen(QtGui.QColor(theme.MUTED))
         painter.setFont(mono_font(8))
@@ -132,18 +184,19 @@ class _RowsCard(Card):
                 self.bars.append(LimitBar(colours[i]))
                 grid.addWidget(self.bars[i], i + 1, 4)
         grid.setColumnStretch(4, 1)
+        self.grid = grid
         self.root.addLayout(grid)
 
     @staticmethod
     def _name_html(name, sub, colour, stacked):
-        return (f'<span style="color:{colour}; font-size:15pt; font-weight:700;">{name}</span>'
+        return (f'<span style="color:{colour}; font-size:12pt; font-weight:600;">{name}</span>'
                 f'{"<br>" if stacked else "&nbsp;"}'
                 f'<span style="color:{theme.MUTED}; font-size:8.5pt;">{sub}</span>')
 
     def _set_row(self, i, big, small, delta, speed, flash, now, unit):
         colour = flash.colour(f'{self.key}{i}', big, now)
         self.values[i].setText(
-            f'<div style="color:{colour}; font-size:21pt; font-weight:600;">{big}</div>'
+            f'<div style="color:{colour}; font-size:18pt; font-weight:500;">{big}</div>'
             f'<div style="color:{theme.MUTED}; font-size:9pt;">{small}</div>')
         self.arrows[i].setText('▲' if delta >= 0 else '▼')
         gap = '' if unit == '°' else ' '
@@ -151,9 +204,113 @@ class _RowsCard(Card):
                                f'<div style="color:{theme.MUTED};">{fmt(speed, 1, True)} {unit}/s</div>')
 
 
+class SwitchBar(QtWidgets.QWidget):
+    """Slider for a device without a position sensor (gripper, suction cup). The knob shows the last command.
+
+    Two-position (suction: off / on): drag to the other end and let go -> `toggled(bool)`.
+    Continuous (gripper: closed .. open): let go anywhere -> `released(0..1)`; the position is an estimate.
+    Grey knob in the middle = nothing sent yet."""
+    toggled = QtCore.pyqtSignal(bool)
+    released = QtCore.pyqtSignal(float)
+
+    def __init__(self, off_text, on_text, continuous=False):
+        super().__init__()
+        self.off_text, self.on_text, self.continuous = off_text, on_text, continuous
+        self.value = None                       # 0 .. 1, None = no command yet
+        self.interactive = False
+        self._drag = None                       # 0..1 position under the mouse while dragging
+        self.setMinimumSize(140, 34)
+
+    def set_state(self, state):
+        """Two-position: True / False / None. Continuous: a float 0..1 or None."""
+        value = None if state is None else float(state)
+        if value != self.value:
+            self.value = value
+            self.update()
+
+    def set_interactive(self, on):
+        on = bool(on)
+        if on != self.interactive:
+            self.interactive = on
+            self.setCursor(QtCore.Qt.PointingHandCursor if on else QtCore.Qt.ArrowCursor)
+            self.update()
+
+    def _at(self, x):
+        return min(1.0, max(0.0, (x - 8.0) / ((self.width() - 16.0) or 1.0)))
+
+    def mousePressEvent(self, event):
+        if self.interactive and event.button() == QtCore.Qt.LeftButton and event.pos().y() <= 22:
+            self._drag = self._at(event.pos().x())
+            self.update()
+
+    def mouseMoveEvent(self, event):
+        if self._drag is not None:
+            self._drag = self._at(event.pos().x())
+            self.update()
+
+    def mouseReleaseEvent(self, event):
+        if self._drag is None:
+            return
+        target = self._at(event.pos().x())
+        self._drag = None
+        self.update()
+        if self.continuous:
+            self.released.emit(target)
+        elif (target >= 0.5) != (self.value is not None and self.value >= 0.5) or self.value is None:
+            self.toggled.emit(target >= 0.5)
+
+    def paintEvent(self, _event):
+        painter = QtGui.QPainter(self)
+        painter.setRenderHint(QtGui.QPainter.Antialiasing)
+        x0, x1, y = 8.0, self.width() - 8.0, 12.0
+        painter.setPen(QtCore.Qt.NoPen)
+        painter.setBrush(QtGui.QColor(theme.GRID_STRONG))
+        painter.drawRoundedRect(QtCore.QRectF(x0, y - 3, x1 - x0, 6), 3, 3)
+        if self._drag is not None:
+            t = self._drag
+        else:
+            t = 0.5 if self.value is None else self.value
+        x = x0 + (x1 - x0) * t
+        unknown = self.value is None and self._drag is None
+        colour = QtGui.QColor(theme.MUTED if unknown else theme.ACCENT)
+        if t > 0.0:
+            painter.setBrush(colour)
+            painter.drawRoundedRect(QtCore.QRectF(x0, y - 3, x - x0, 6), 3, 3)
+        painter.setBrush(colour)
+        painter.setPen(QtGui.QPen(QtGui.QColor(theme.CARD), 2))
+        painter.drawEllipse(QtCore.QPointF(x, y), 7 if self.interactive else 6, 7 if self.interactive else 6)
+        if self._drag is not None and self.value is not None:      # the last command stays visible as a ring
+            painter.setBrush(QtCore.Qt.NoBrush)
+            painter.setPen(QtGui.QPen(QtGui.QColor(theme.MUTED), 1.5))
+            painter.drawEllipse(QtCore.QPointF(x0 + (x1 - x0) * self.value, y), 5, 5)
+        painter.setPen(QtGui.QColor(theme.MUTED))
+        painter.setFont(mono_font(8))
+        painter.drawText(QtCore.QRectF(0, 24, self.width() / 2, 16), QtCore.Qt.AlignLeft, self.off_text)
+        painter.drawText(QtCore.QRectF(self.width() / 2, 24, self.width() / 2, 16), QtCore.Qt.AlignRight,
+                         self.on_text)
+
+
 class JointsCard(_RowsCard):
     def __init__(self):
         super().__init__('joint', 'Joints', 'angles in degrees', JOINT_TEXT, theme.JOINT_COLORS, True)
+        self.gripper_bar = self.suction_bar = None
+        self.gripper_text = self.suction_text = None
+
+    def add_pneumatics(self):
+        """Two more rows (real robot only): the gripper and the suction cup as two-position sliders."""
+        rows = (('Gripper', 'pneumatic', 'Closed', 'Open', True), ('Suction', 'cup', 'Off', 'On', False))
+        bars, texts = [], []
+        for k, (name, sub, off, on, continuous) in enumerate(rows):
+            row = 5 + k
+            self.grid.addWidget(_label(self._name_html(name, sub, theme.JOINT_COLORS[0], True)), row, 0)
+            text = _label('', align=RIGHT_CENTER, colour=theme.MUTED, size=9)
+            self.grid.addWidget(text, row, 1, 1, 3)
+            bar = SwitchBar(off, on, continuous)
+            self.grid.addWidget(bar, row, 4)
+            bars.append(bar)
+            texts.append(text)
+        self.gripper_bar, self.suction_bar = bars
+        self.gripper_text, self.suction_text = texts
 
     def refresh(self, snap, flash, now, limits):
         """limits: four (lower, upper, value) in degrees, already in the convention of the selected preset."""
@@ -171,6 +328,30 @@ class TcpCard(_RowsCard):
                          (theme.BLUE,) * 4, False)
         self.footer = _label(colour=theme.MUTED, mono=9)
         self.root.addWidget(self.footer)
+        self.pneumatic_values = None
+
+    def add_pneumatics(self):
+        """Two more rows (real robot): the value of the gripper opening and of the suction cup, like X, Y, Z."""
+        self.pneumatic_values = []
+        for k, (name, unit) in enumerate((('Gripper', '%'), ('Suction', ''))):
+            row = 5 + k
+            self.grid.addWidget(_label(self._name_html(name, unit, theme.BLUE, False)), row, 0)
+            value = _label(align=RIGHT_CENTER, mono=12)
+            note = _label(align=RIGHT_CENTER, colour=theme.MUTED, mono=9)
+            self.grid.addWidget(value, row, 1)
+            self.grid.addWidget(note, row, 3)
+            self.pneumatic_values.append((value, note))
+
+    def set_pneumatics(self, gripper_pos, gripper_note, suction_on, suction_note, flash, now):
+        if self.pneumatic_values is None:
+            return
+        grip = '—' if gripper_pos is None else f'{gripper_pos * 100:.0f}'
+        suction = '—' if suction_on is None else ('ON' if suction_on else 'OFF')
+        for (value, note), key, text, small in ((self.pneumatic_values[0], 'gripper', grip, gripper_note),
+                                               (self.pneumatic_values[1], 'suction', suction, suction_note)):
+            colour = flash.colour(f'pneu{key}', text, now)
+            value.setText(f'<div style="color:{colour}; font-size:18pt; font-weight:500;">{text}</div>')
+            note.setText(small)
 
     def refresh(self, snap, flash, now):
         for i, index in enumerate((4, 5, 6, 7)):
@@ -224,14 +405,14 @@ class FormulasCard(Card):
         self.body = _label(align=QtCore.Qt.AlignLeft | QtCore.Qt.AlignTop, mono=9.5)
         self.body.setTextInteractionFlags(QtCore.Qt.TextSelectableByMouse)
         self.root.addWidget(self.body, 1)
-        note = _label('Orange = value that just changed (fades after ≈1 s)  ·  J2 is measured from the vertical, '
+        note = _label('Blue = value that just changed (fades after ≈1 s)  ·  J2 is measured from the vertical, '
                       'θ3 from the horizontal (+ downward)', colour=theme.MUTED, size=8.5)
         note.setWordWrap(True)
         self.root.addWidget(note)
         self._last = None
 
-    def refresh(self, snap, params, j3_mode, flash, now):
-        html = formulas_html(snap, params, j3_mode, flash, now)
+    def refresh(self, snap, params, j3_mode, flash, now, pneumatics=None):
+        html = formulas_html(snap, params, j3_mode, flash, now, pneumatics)
         if html != self._last:
             self._last = html
             self.body.setText(html)

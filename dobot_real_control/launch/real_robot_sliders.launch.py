@@ -79,7 +79,7 @@ def _build(context):
             PythonLaunchDescriptionSource(os.path.join(get_package_share_directory('dobot_visualization_tools_v2'),
                                                        'launch', 'visualization_v3.launch.py')),
             launch_arguments={'rviz': LaunchConfiguration('rviz'), 'region': LaunchConfiguration('region'),
-                              'ground_margin': LaunchConfiguration('clearance')}.items()),
+                              'ground_margin': LaunchConfiguration('clearance'), 'control': 'true'}.items()),
 
         Node(package='rqt_joint_trajectory_controller', executable='rqt_joint_trajectory_controller',
              name='rqt_joint_trajectory_controller', output='screen'),

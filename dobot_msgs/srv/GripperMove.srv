@@ -1,0 +1,7 @@
+#request fields
+string direction        # 'open' / 'close'
+float64 duration_s      # how long the pump pushes the jaws that way (partial stroke), 0.02 .. 1.0
+---
+#response fields
+bool success
+string message

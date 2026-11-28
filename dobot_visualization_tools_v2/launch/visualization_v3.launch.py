@@ -17,6 +17,7 @@ Arguments (defaults in brackets):
     ground_margin:=...   [0.0]  extra clearance above the table in mm
     joint_topic:=...     [joint_states]  use dobot_joint_states for the Dobot-API convention (with the J3 mode switch)
     tcp_topic:=...       [dobot_TCP]     TCP reported by the real driver, used by the cross-check
+    control:=true        [false]  add the Control card for the REAL robot (needs dobot_real_control's arm_bridge)
 
 It uses its own node names, topic (/dobot_reachable_region_v3) and RViz config, so it can run next to
 visualization_v2.launch.py.
@@ -43,6 +44,9 @@ def generate_launch_description():
         DeclareLaunchArgument('ground_margin', default_value='0.0', description='clearance above the table [mm]'),
         DeclareLaunchArgument('joint_topic', default_value='joint_states'),
         DeclareLaunchArgument('tcp_topic', default_value='dobot_TCP'),
+        DeclareLaunchArgument('control', default_value='false',
+                              description='add the Control card (jog / go-to / gripper / stop) for the REAL robot; '
+                                          'commands go through arm_bridge'),
         Node(
             package='dobot_visualization_tools_v2',
             executable='dobot_fk_monitor',
@@ -52,6 +56,7 @@ def generate_launch_description():
                          'tcp_topic': LaunchConfiguration('tcp_topic'),
                          'tcp_from_gripper': True,
                          'show_region': True,
+                         'control': ParameterValue(LaunchConfiguration('control'), value_type=bool),
                          'ground_margin_mm': ParameterValue(LaunchConfiguration('ground_margin'), value_type=float)}],
         ),
         Node(

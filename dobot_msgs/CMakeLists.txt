@@ -23,6 +23,7 @@ rosidl_generate_interfaces(${PROJECT_NAME}
   "srv/EvaluatePTPTrajectory.srv"
   "srv/ExecuteHomingProcedure.srv"
   "srv/GripperControl.srv"
+  "srv/GripperMove.srv"
   "srv/SuctionCupControl.srv"
   DEPENDENCIES std_msgs geometry_msgs
 )
