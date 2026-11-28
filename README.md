@@ -5,7 +5,36 @@
 <img src="https://user-images.githubusercontent.com/80155305/212770939-2d7a4389-4143-4147-a50a-3453f73a1317.png" width="250" height="250"/><img src="https://user-images.githubusercontent.com/80155305/207256203-75f2607e-b40c-4a45-bf4e-de4aaffe6530.png" width="350" height="250"/><img src="https://user-images.githubusercontent.com/80155305/204082368-6eb63a16-2a22-4aed-83f8-45730a7b5d93.png" width="200" height="250"/>
 </p> 
 
+<a name="fork"></a>
+## About this fork :sparkles:
+
+This repository is a fork of [jkaniuka/magician_ros2](https://github.com/jkaniuka/magician_ros2) (MIT license, Copyright (c) 2023
+Jan Kaniuka). The original control stack is unchanged apart from one small driver change (last row of the table); the
+packages below were added on top of it:
+
+| Package / file | What it adds |
+|---|---|
+| [`dobot_gazebo`](dobot_gazebo/README.md) | Gazebo Fortress simulation of the Magician with `ros2_control`, moved with the rqt sliders; a forward-kinematics matrix GUI |
+| [`dobot_visualization_tools_v2`](dobot_visualization_tools_v2/README.md) | FK monitor with URDF meshes, live formulas and cross-checks, and the green **reachable region** in RViz (v2: flange TCP, v3: gripper tip, cut at the table) |
+| [`dobot_hand_teleop`](dobot_hand_teleop/README.md) | Hand-pose teleoperation (MediaPipe + webcam) of the simulated robot, with a 20 mm cube to grasp |
+| [`dobot_real_control`](dobot_real_control/README.md) | rqt joint sliders and a gripper slider for the **real** robot through the PTP action server, with a safety mode (narrow joint ranges, table clearance, stale-slider handling) |
+| [`TUTORIAL_SIMULATION_AND_VISUALIZATION.md`](TUTORIAL_SIMULATION_AND_VISUALIZATION.md) | Step-by-step tutorial for the simulation and the visualization v2/v3 |
+| `dobot_driver/dobot_driver/port.py` | Finds the robot's serial port when it is not `/dev/ttyUSB0` (`DOBOT_PORT`, or the only `/dev/ttyUSB*`) |
+
+| rqt sliders (J1–J4 + gripper) | RViz with the reachable region |
+|---|---|
+| ![rqt sliders](docs/images/rqt_sliders.png) | ![RViz](docs/images/rviz_reachable_region.png) |
+
+![FK monitor](docs/images/fk_monitor.png)
+
+*Screenshots of the UI with a simulated robot. The real-robot launch is
+`ros2 launch dobot_real_control real_robot_sliders.launch.py`; read the safety notes in
+[`dobot_real_control/README.md`](dobot_real_control/README.md) before enabling the motion.*
+
+The documentation below is the one of the original repository.
+
 ## Table of contents :clipboard:
+* [About this fork](#fork)
 * [Packages in the repository](#packages)
 * [Installation](#installation)
 * [System startup](#running)
@@ -42,6 +71,10 @@
   - `dobot_msgs` -  package defining messages used by control stack
   - `dobot_state_updater` - package containing a node regularly retrieving information about the state of the robot (e.g. joint angles / TCP position)
   - `dobot_visualization_tools` - useful tools for visualization (e.g. trajectory / range) in form of RViZ markers
+  - `dobot_gazebo` - _(added in this fork)_ Gazebo simulation with rqt sliders and an FK matrix GUI
+  - `dobot_visualization_tools_v2` - _(added in this fork)_ FK monitor and reachable region (v2: flange, v3: gripper tip)
+  - `dobot_hand_teleop` - _(added in this fork)_ hand-pose teleoperation of the simulated robot
+  - `dobot_real_control` - _(added in this fork)_ rqt sliders and gripper slider for the real robot, with a safety mode
 
 <a name="installation"></a>
 ## Installation :arrow_down:
