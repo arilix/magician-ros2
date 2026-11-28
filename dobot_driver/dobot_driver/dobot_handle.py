@@ -1,2 +1,4 @@
 from dobot_driver.interface import Interface
-bot = Interface('/dev/ttyUSB0')
+from dobot_driver.port import resolve_port
+
+bot = Interface(resolve_port())
