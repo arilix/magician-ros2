@@ -1,0 +1,302 @@
+<?xml version="1.0"?>
+<!--
+  Dobot Magician (4 DOF + gripper) for Gazebo + ros2_control.
+
+  Geometry (link lengths, mesh offsets, joint limits) is taken from the real-robot
+  description by including dobot_description's magician.urdf.xacro, so the simulated and
+  the real model cannot drift apart. What this file adds on top of it:
+    * <inertial> and <collision> for every link (the real-robot URDF has neither),
+    * a world anchor,
+    * <ros2_control> + the Gazebo plugin,
+    * the parallelogram / right-jaw "mimic" joints as ordinary joints with limits that match
+      their master joint (the real-robot URDF only declares a <mimic> tag, which Gazebo ignores; the tag is kept so RViz works).
+
+  Masses are rough estimates (total ~3.4 kg, like the real arm) and inertia tensors are those
+  of the link's bounding box. They are good enough for a position-controlled arm, NOT for
+  identification-grade dynamics.
+-->
+<robot xmlns:xacro="http://ros.org/wiki/xacro" name="magician">
+
+  <xacro:include filename="$(find dobot_description)/model/magician.urdf.xacro"/>
+
+  <xacro:arg name="controllers_file" default="$(find dobot_gazebo)/config/controllers.yaml"/>
+  <!-- finger_collision:=true gives the gripper jaws a collision shape that is only the finger pad (instead of the
+       whole-jaw bounding box), with high friction: needed to grasp objects. Default false = the original model. -->
+  <xacro:arg name="finger_collision" default="false"/>
+  <!-- jaw_physics_margin [m]: widens the limits of the two gripper jaw joints by this much on both sides. A jaw that
+       sits exactly on one of its joint limits can stick in the physics engine (it then ignores later commands until
+       another joint happens to move), so the robot that Gazebo simulates gets 1 mm of extra travel while the URDF that
+       is published (robot_state_publisher, the rqt sliders) keeps the real limits 0 .. 0.0135 m. The launch files
+       expand this xacro twice: margin 0 for /robot_description, margin 0.001 for spawning in Gazebo. -->
+  <xacro:arg name="jaw_physics_margin" default="0.0"/>
+  <xacro:property name="jaw_margin" value="$(arg jaw_physics_margin)"/>
+
+  <xacro:property name="arm_velocity" value="2.0"/>      <!-- rad/s, used by rqt to time slider moves -->
+  <xacro:property name="gripper_velocity" value="0.05"/> <!-- m/s -->
+
+  <!-- ===== helpers ===== -->
+
+  <xacro:macro name="box_inertial" params="mass sx sy sz cx cy cz">
+    <inertial>
+      <origin xyz="${cx} ${cy} ${cz}" rpy="0 0 0"/>
+      <mass value="${mass}"/>
+      <inertia ixx="${mass/12.0*(sy**2+sz**2)}" ixy="0" ixz="0"
+               iyy="${mass/12.0*(sx**2+sz**2)}" iyz="0"
+               izz="${mass/12.0*(sx**2+sy**2)}"/>
+    </inertial>
+  </xacro:macro>
+
+  <!-- Visual mesh = the real-robot mesh, collision mesh = path relative to dobot_description/meshes. -->
+  <xacro:macro name="sim_link" params="name mesh collision xyz rpy *inertial">
+    <link name="${name}">
+      <xacro:insert_block name="inertial"/>
+      <visual>
+        <origin xyz="${xyz}" rpy="${rpy}"/>
+        <geometry>
+          <mesh filename="package://dobot_description/meshes/dae/${mesh}.dae"/>
+        </geometry>
+      </visual>
+      <collision>
+        <origin xyz="${xyz}" rpy="${rpy}"/>
+        <geometry>
+          <mesh filename="package://dobot_description/meshes/${collision}"/>
+        </geometry>
+      </collision>
+    </link>
+  </xacro:macro>
+
+  <!-- Same, but the collision shape is the link's bounding box (also used for the inertia).
+       Used for the gripper: its visual meshes contain a degenerate submesh that crashes the
+       ODE collision detector when used as a collision mesh. -->
+  <xacro:macro name="sim_link_box" params="name mesh xyz rpy mass sx sy sz cx cy cz">
+    <link name="${name}">
+      <xacro:box_inertial mass="${mass}" sx="${sx}" sy="${sy}" sz="${sz}" cx="${cx}" cy="${cy}" cz="${cz}"/>
+      <visual>
+        <origin xyz="${xyz}" rpy="${rpy}"/>
+        <geometry>
+          <mesh filename="package://dobot_description/meshes/dae/${mesh}.dae"/>
+        </geometry>
+      </visual>
+      <collision>
+        <origin xyz="${cx} ${cy} ${cz}" rpy="0 0 0"/>
+        <geometry>
+          <box size="${sx} ${sy} ${sz}"/>
+        </geometry>
+      </collision>
+    </link>
+  </xacro:macro>
+
+  <!-- Gripper jaw whose collision shape is only the finger pad (the lowest ~25 mm, 8 mm wide, inner face at y = +-0.6 mm
+       when closed). Above the finger the jaw mesh is a wide mechanism (up to 56 mm to the side) that the bounding box of
+       sim_link_box would turn into a huge collision shape overlapping the other jaw. The inertia still uses the box
+       (sx sy sz cx cy cz). px py pz / psx psy psz: centre and size of the finger box in the link frame. -->
+  <xacro:macro name="sim_link_finger" params="name mesh xyz rpy mass sx sy sz cx cy cz px py pz psx psy psz">
+    <link name="${name}">
+      <xacro:box_inertial mass="${mass}" sx="${sx}" sy="${sy}" sz="${sz}" cx="${cx}" cy="${cy}" cz="${cz}"/>
+      <visual>
+        <origin xyz="${xyz}" rpy="${rpy}"/>
+        <geometry>
+          <mesh filename="package://dobot_description/meshes/dae/${mesh}.dae"/>
+        </geometry>
+      </visual>
+      <collision>
+        <origin xyz="${px} ${py} ${pz}" rpy="0 0 0"/>
+        <geometry>
+          <box size="${psx} ${psy} ${psz}"/>
+        </geometry>
+      </collision>
+    </link>
+    <gazebo reference="${name}">
+      <mu1>1.5</mu1>
+      <mu2>1.5</mu2>
+    </gazebo>
+  </xacro:macro>
+
+  <!-- mimic_of: master joint (position = -master). Gazebo ignores the URDF <mimic> tag (the
+       ros2_control plugin does the mimicking, see below) but robot_state_publisher uses it, which is
+       what makes RViz move these joints: the plugin reports them as <joint>_mimic in /joint_states. -->
+  <xacro:macro name="sim_joint" params="name type parent child xyz axis lower upper effort velocity damping mimic_of:=''">
+    <joint name="${name}" type="${type}">
+      <parent link="${parent}"/>
+      <child link="${child}"/>
+      <origin xyz="${xyz}" rpy="0 0 0"/>
+      <axis xyz="${axis}"/>
+      <limit lower="${lower}" upper="${upper}" effort="${effort}" velocity="${velocity}"/>
+      <dynamics damping="${damping}" friction="0.0"/>
+      <xacro:if value="${mimic_of != ''}">
+        <mimic joint="${mimic_of}" multiplier="-1" offset="0"/>
+      </xacro:if>
+    </joint>
+  </xacro:macro>
+
+  <xacro:macro name="ctrl_joint" params="name">
+    <joint name="${name}">
+      <command_interface name="position"/>
+      <state_interface name="position">
+        <param name="initial_value">0.0</param>
+      </state_interface>
+      <state_interface name="velocity"/>
+    </joint>
+  </xacro:macro>
+
+  <xacro:macro name="ctrl_mimic_joint" params="name master multiplier">
+    <joint name="${name}">
+      <param name="mimic">${master}</param>
+      <param name="multiplier">${multiplier}</param>
+      <command_interface name="position"/>
+      <state_interface name="position">
+        <param name="initial_value">0.0</param>
+      </state_interface>
+      <state_interface name="velocity"/>
+    </joint>
+  </xacro:macro>
+
+  <!-- ===== robot ===== -->
+
+  <link name="world"/>
+  <link name="magician_root_link"/>
+  <joint name="world_to_magician_root" type="fixed">
+    <parent link="world"/>
+    <child link="magician_root_link"/>
+    <origin xyz="0 0 0" rpy="0 0 0"/>
+  </joint>
+
+  <!-- Links. Box sizes/centres are the mesh bounding boxes expressed in each link frame. -->
+
+  <xacro:sim_link name="magician_base_link" mesh="magicianBase" collision="collision/core/magicianBase.dae"
+                  xyz="0 0 0" rpy="0 0 0">
+    <xacro:box_inertial mass="1.5" sx="0.158" sy="0.158" sz="0.051" cx="0" cy="0" cz="-0.105"/>
+  </xacro:sim_link>
+
+  <xacro:sim_link name="magician_link_1" mesh="magicianLink1" collision="collision/core/magicianLink1.dae"
+                  xyz="0 0 0" rpy="0 0 0">
+    <xacro:box_inertial mass="0.9" sx="0.125" sy="0.178" sz="0.143" cx="-0.007" cy="0" cz="-0.040"/>
+  </xacro:sim_link>
+
+  <xacro:sim_link name="magician_link_2" mesh="magicianLink2" collision="collision/core/magicianLink2.dae"
+                  xyz="${joint_2_base_origin_xyz}" rpy="${joint_2_base_origin_rpy}">
+    <xacro:box_inertial mass="0.35" sx="0.182" sy="0.042" sz="0.217" cx="-0.024" cy="0" cz="0.073"/>
+  </xacro:sim_link>
+
+  <xacro:sim_link name="magician_link_3" mesh="magicianLink3" collision="collision/core/magicianLink3.dae"
+                  xyz="${joint_3_base_origin_xyz}" rpy="${joint_3_base_origin_rpy}">
+    <xacro:box_inertial mass="0.30" sx="0.235" sy="0.032" sz="0.211" cx="0.047" cy="0" cz="0.017"/>
+  </xacro:sim_link>
+
+  <!-- Helper link between the two parallelogram (mimic) joints. Kept light but not ~massless:
+       a near-zero mass/inertia between two servo-driven joints is a numerical risk for the solver. -->
+  <link name="magician_link_virtual">
+    <inertial>
+      <mass value="0.05"/>
+      <inertia ixx="1e-5" ixy="0" ixz="0" iyy="1e-5" iyz="0" izz="1e-5"/>
+    </inertial>
+  </link>
+
+  <xacro:sim_link name="magician_link_4" mesh="magicianLink4" collision="collision/end_tools/link4_collision.dae"
+                  xyz="${joint_4_base_origin_xyz}" rpy="${joint_4_base_origin_rpy}">
+    <xacro:box_inertial mass="0.12" sx="0.108" sy="0.021" sz="0.069" cx="0.045" cy="0" cz="0.011"/>
+  </xacro:sim_link>
+
+  <!-- Gripper offsets are written inline in the real-robot xacro, so they are repeated here. -->
+  <xacro:sim_link_box name="magician_link_gripper_core" mesh="gripper_core"
+                      xyz="-0.0001 0 -0.0278" rpy="0 0 0"
+                      mass="0.12" sx="0.019" sy="0.07" sz="0.062" cx="0" cy="0" cz="-0.042"/>
+
+  <xacro:unless value="$(arg finger_collision)">
+  <xacro:sim_link_box name="magician_link_gripper_jaw_left" mesh="jaw_left"
+                      xyz="-0.0001 -0.0009 -0.0278" rpy="0 0 0"
+                      mass="0.02" sx="0.044" sy="0.056" sz="0.056" cx="-0.015" cy="0.028" cz="-0.077"/>
+
+  <xacro:sim_link_box name="magician_link_gripper_jaw_right" mesh="jaw_right"
+                      xyz="-0.0001 0.0009 -0.0278" rpy="0 0 0"
+                      mass="0.02" sx="0.035" sy="0.068" sz="0.049" cx="-0.010" cy="0.014" cz="-0.080"/>
+  </xacro:unless>
+
+  <xacro:if value="$(arg finger_collision)">
+    <xacro:sim_link_finger name="magician_link_gripper_jaw_left" mesh="jaw_left"
+                           xyz="-0.0001 -0.0009 -0.0278" rpy="0 0 0"
+                           mass="0.02" sx="0.044" sy="0.056" sz="0.056" cx="-0.015" cy="0.028" cz="-0.077"
+                           px="0" py="0.0051" pz="-0.0924" psx="0.0082" psy="0.0090" psz="0.0248"/>
+
+    <xacro:sim_link_finger name="magician_link_gripper_jaw_right" mesh="jaw_right"
+                           xyz="-0.0001 0.0009 -0.0278" rpy="0 0 0"
+                           mass="0.02" sx="0.035" sy="0.068" sz="0.049" cx="-0.010" cy="0.014" cz="-0.080"
+                           px="0" py="-0.0051" pz="-0.0924" psx="0.0082" psy="0.0090" psz="0.0248"/>
+  </xacro:if>
+
+  <!-- Joints -->
+
+  <joint name="magician_joint_base" type="fixed">
+    <parent link="magician_root_link"/>
+    <child link="magician_base_link"/>
+    <origin xyz="${joint_base_origin_xyz}" rpy="0 0 0"/>
+  </joint>
+
+  <xacro:sim_joint name="magician_joint_1" type="revolute" parent="magician_base_link" child="magician_link_1"
+                   xyz="${joint_1_origin_xyz}" axis="${joint_1_axis_xyz}"
+                   lower="${joint_1_lower_limit}" upper="${joint_1_upper_limit}"
+                   effort="100" velocity="${arm_velocity}" damping="1.0"/>
+
+  <xacro:sim_joint name="magician_joint_2" type="revolute" parent="magician_link_1" child="magician_link_2"
+                   xyz="${joint_2_origin_xyz}" axis="${joint_2_axis_xyz}"
+                   lower="${joint_2_lower_limit}" upper="${joint_2_upper_limit}"
+                   effort="100" velocity="${arm_velocity}" damping="1.0"/>
+
+  <xacro:sim_joint name="magician_joint_3" type="revolute" parent="magician_link_2" child="magician_link_3"
+                   xyz="${joint_3_origin_xyz}" axis="${joint_3_axis_xyz}"
+                   lower="${joint_3_lower_limit}" upper="${joint_3_upper_limit}"
+                   effort="100" velocity="${arm_velocity}" damping="1.0"/>
+
+  <!-- Parallelogram: link_4 stays level, so these follow -joint_2 and -joint_3 (see ros2_control block). -->
+  <xacro:sim_joint name="magician_joint_mimic_1" type="revolute" parent="magician_link_3" child="magician_link_virtual"
+                   xyz="${joint_4_origin_xyz}" axis="${joint_4_axis_xyz}"
+                   lower="${-joint_2_upper_limit}" upper="${-joint_2_lower_limit}"
+                   effort="100" velocity="${arm_velocity}" damping="1.0"
+                   mimic_of="magician_joint_2"/>
+
+  <xacro:sim_joint name="magician_joint_mimic_2" type="revolute" parent="magician_link_virtual" child="magician_link_4"
+                   xyz="0 0 0" axis="${joint_4_axis_xyz}"
+                   lower="${-joint_3_upper_limit}" upper="${-joint_3_lower_limit}"
+                   effort="100" velocity="${arm_velocity}" damping="1.0"
+                   mimic_of="magician_joint_3"/>
+
+  <!-- End-effector rotation (named joint_4 in the real-robot model; its limits live in the joint_5_* properties). -->
+  <xacro:sim_joint name="magician_joint_4" type="revolute" parent="magician_link_4" child="magician_link_gripper_core"
+                   xyz="0.06 0 0" axis="${joint_5_axis_xyz}"
+                   lower="${joint_5_lower_limit}" upper="${joint_5_upper_limit}"
+                   effort="20" velocity="${arm_velocity}" damping="0.5"/>
+
+  <xacro:sim_joint name="magician_joint_prismatic_l" type="prismatic" parent="magician_link_gripper_core" child="magician_link_gripper_jaw_left"
+                   xyz="0 0 0" axis="0 1 0" lower="${0.0 - jaw_margin}" upper="${0.0135 + jaw_margin}"
+                   effort="50" velocity="${gripper_velocity}" damping="10.0"/>
+
+  <xacro:sim_joint name="magician_joint_prismatic_r" type="prismatic" parent="magician_link_gripper_core" child="magician_link_gripper_jaw_right"
+                   xyz="0 0 0" axis="0 1 0" lower="${-0.0135 - jaw_margin}" upper="${0.0 + jaw_margin}"
+                   effort="50" velocity="${gripper_velocity}" damping="10.0"
+                   mimic_of="magician_joint_prismatic_l"/>
+
+  <!-- ===== ros2_control ===== -->
+
+  <ros2_control name="DobotGazeboSystem" type="system">
+    <hardware>
+      <plugin>gz_ros2_control/GazeboSimSystem</plugin>
+    </hardware>
+
+    <xacro:ctrl_joint name="magician_joint_1"/>
+    <xacro:ctrl_joint name="magician_joint_2"/>
+    <xacro:ctrl_joint name="magician_joint_3"/>
+    <xacro:ctrl_joint name="magician_joint_4"/>
+    <xacro:ctrl_joint name="magician_joint_prismatic_l"/>
+
+    <xacro:ctrl_mimic_joint name="magician_joint_mimic_1" master="magician_joint_2" multiplier="-1"/>
+    <xacro:ctrl_mimic_joint name="magician_joint_mimic_2" master="magician_joint_3" multiplier="-1"/>
+    <xacro:ctrl_mimic_joint name="magician_joint_prismatic_r" master="magician_joint_prismatic_l" multiplier="-1"/>
+  </ros2_control>
+
+  <gazebo>
+    <plugin filename="libgz_ros2_control-system.so" name="gz_ros2_control::GazeboSimROS2ControlPlugin">
+      <parameters>$(arg controllers_file)</parameters>
+    </plugin>
+  </gazebo>
+
+</robot>

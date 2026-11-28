@@ -1,0 +1,37 @@
+controller_manager:
+  ros__parameters:
+    # 1000 Hz: the Gazebo ros2_control plugin drives each joint with  velocity = 0.1 x error x update_rate. At 100 Hz that
+    # is a first-order lag with a time constant of about 0.85 s (the arm trails its commands by seconds); at 1000 Hz it is
+    # about 0.15 s. The price: /joint_states is published at 1 kHz.
+    update_rate: 1000
+    use_sim_time: true
+
+    joint_state_broadcaster:
+      type: joint_state_broadcaster/JointStateBroadcaster
+
+    arm_controller:
+      type: joint_trajectory_controller/JointTrajectoryController
+
+# The sliders in rqt_joint_trajectory_controller are generated from this list.
+# The mimic joints (parallelogram links and the right gripper jaw) are NOT listed:
+# the Gazebo ros2_control plugin drives them from their master joint.
+arm_controller:
+  ros__parameters:
+    joints:
+      - magician_joint_1
+      - magician_joint_2
+      - magician_joint_3
+      - magician_joint_4
+      - magician_joint_prismatic_l
+    command_interfaces:
+      - position
+    state_interfaces:
+      - position
+      - velocity
+    state_publish_rate: 50.0
+    action_monitor_rate: 20.0
+    allow_partial_joints_goal: false
+    allow_nonzero_velocity_at_trajectory_end: false
+    constraints:
+      stopped_velocity_tolerance: 0.05
+      goal_time: 0.0
