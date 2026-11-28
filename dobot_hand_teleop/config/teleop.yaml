@@ -1,0 +1,46 @@
+# Parameters of the hand teleoperation (hand_teleop.launch.py loads this file for both nodes).
+# The pinch thresholds appear twice on purpose: the tracker only uses them to draw the gripper state in the preview,
+# the controller uses them to command the gripper. Keep them equal.
+
+hand_tracker:
+  ros__parameters:
+    camera: 0                         # /dev/video<N>
+    width: 640
+    height: 480
+    mirror: true                      # selfie view: moving your hand to your right moves it right on screen
+    preview: true                     # the window with the hand, the control box and the gripper state
+    model_complexity: 0               # MediaPipe hand model: 0 = fast, 1 = more accurate
+    min_detection_confidence: 0.6
+    min_tracking_confidence: 0.5
+    start_active: true                # false: start paused (press space in the preview to start)
+    pinch_closed: 0.25                # thumb tip - index tip distance (in palm lengths) at or below which the gripper is closed
+    pinch_open: 0.90                  # ... at or above which it is open
+    # The control box: the part of the image / the range of hand sizes that maps onto the robot workspace.
+    # Press c in the preview to put it on your hand.
+    box_u: 0.5
+    box_v: 0.5
+    box_size: 0.20                    # palm length (wrist - middle knuckle) as a fraction of the image height
+    box_half_u: 0.22                  # half width of the box (fraction of the image width)
+    box_half_v: 0.22                  # half height of the box (fraction of the image height)
+    box_size_range: 0.45              # +-45 % change of the palm size = the full forward / backward travel
+
+teleop_controller:
+  ros__parameters:
+    rate: 30.0                        # Hz
+    horizon: 0.10                     # s, each command is a point this far ahead of the present state
+    hand_timeout: 0.40                # s without a hand message: the arm holds its pose
+    # The workspace box, in the frame magician_base_link (x forward, y left, z up)
+    center_x: 0.20
+    half_x: 0.06                      # hand towards the camera = forward
+    center_y: 0.0
+    half_y: 0.10                      # hand to the right = -y (the operator looks along +x)
+    height_min: 0.004                 # m above the table at the bottom of the box (set by the launch argument ground_margin)
+    height_max: 0.100                 # m above the table at the top of the box
+    yaw_gain: 1.0                     # tool yaw per hand roll (clockwise hand = clockwise tool)
+    yaw_limit_deg: 90.0
+    pinch_closed: 0.25
+    pinch_open: 0.90
+    max_speed: 0.30                   # m/s limit of the commanded gripper tip
+    smoothing_time: 0.08              # s
+    yaw_speed: 3.0                    # rad/s
+    gripper_speed: 0.12               # m/s of the jaw joint
