@@ -68,6 +68,9 @@ class MonitorNode(Node):
         defaults = ArmParams()
         params = ArmParams(*(float(self.declare_parameter(n, getattr(defaults, n)).value)
                              for n in ('l1', 'l2', 'h', 'dx', 'dz')))
+        # The TCP offset d_z the node started with. The window adds the gripper tip to THIS value; reading it from the model
+        # instead would add the tip once more every time the window is rebuilt (theme switch) and the region would vanish.
+        self.base_dz = params.dz
         self.model = MonitorModel(params, j3_mode if j3_mode in (J3_RELATIVE, J3_ABSOLUTE) else J3_RELATIVE,
                                   units if units in ('rad', 'deg') else 'rad')
         self.model.joint_names = [n.strip() for n in names.split(',') if n.strip()]
@@ -241,7 +244,7 @@ class MonitorWindow(QtWidgets.QWidget):
         self.description = None
         self.limit_preset = 'urdf'
         self.tip_offset = None                  # (x, y, z) mm of the gripper tip in the TCP frame, when measured
-        self.base_dz = self.model.params.dz
+        self.base_dz = node.base_dz
         self._region_key = None
         self._view_signature = None
         self.flash = theme.Flash()
