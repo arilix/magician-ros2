@@ -38,7 +38,7 @@ from .kinematics import ArmParams, J3_ABSOLUTE, J3_RELATIVE
 from .model import LIMIT_PRESETS, MANUAL_LIMITS_DEG, URDF_LIMITS_DEG, MonitorModel
 from .workspace import boundary_loops, domain_triangles, radial_intervals
 from .urdf_robot import UrdfRobot, load_link_meshes, tool_tip
-from .widgets import CrossCheckCard, FormulasCard, JointsCard, MatrixCard, ParamsPanel, TcpCard
+from .widgets import CrossCheckCard, FormulasCard, JointsCard, MatrixCard, ParamsPanel, TcpCard, ToggleSwitch
 
 URDF_JOINTS = ('magician_joint_1', 'magician_joint_2', 'magician_joint_3', 'magician_joint_4')
 CONTROL_JOINTS = URDF_JOINTS + ('magician_joint_prismatic_l',)    # the 5 joints of /arm_controller/joint_trajectory
@@ -276,12 +276,17 @@ class MonitorWindow(QtWidgets.QWidget):
         self.freeze_button.toggled.connect(self._on_freeze)
         reference_button = QtWidgets.QPushButton('Set reference')
         reference_button.clicked.connect(self.model.set_reference)
-        self.theme_button = QtWidgets.QPushButton('Light mode' if theme.MODE == 'dark' else 'Dark mode')
-        self.theme_button.setToolTip('Switch between the dark and the light theme (remembered)')
-        self.theme_button.clicked.connect(self.theme_toggle_requested.emit)
+        self.theme_button = ToggleSwitch('Light', 'Dark')         # on = dark; the choice is remembered
+        self.theme_button.setToolTip('Switch between the light and the dark theme (remembered)')
+        self.theme_button.set_state(theme.MODE == 'dark')
+        self.theme_button.set_interactive(True)
+        self.theme_button.toggled.connect(lambda _on: self.theme_toggle_requested.emit())
+        self.params_button = QtWidgets.QPushButton('Parameters')
+        self.params_button.setCheckable(True)
+        self.params_button.setToolTip('Show or hide the sidebar with the parameters and the connection settings')
         header = QtWidgets.QHBoxLayout()
         header.addLayout(heading, 1)
-        for widget in (self.badge, self.freeze_button, reference_button, self.theme_button):
+        for widget in (self.badge, self.freeze_button, reference_button, self.params_button, self.theme_button):
             header.addWidget(widget, 0, QtCore.Qt.AlignVCenter)
 
         # cards
@@ -299,19 +304,31 @@ class MonitorWindow(QtWidgets.QWidget):
         self._burst = None                          # (target positions, sync until, burst until)
         self._cmd = None                            # (5 positions of the last command, valid until)
         left, middle, right = QtWidgets.QVBoxLayout(), QtWidgets.QVBoxLayout(), QtWidgets.QVBoxLayout()
-        for card in (self.joints, self.control_card, self.tcp, self.matrix):
+        # every column is filled from top to bottom: the cards share the height in proportion to their content
+        for card, stretch in ((self.joints, 6), (self.control_card, 0), (self.tcp, 6)):
             if card is not None:
-                left.addWidget(card)
-        left.addStretch(1)
+                left.addWidget(card, stretch)
         middle.addWidget(self.formulas, 1)
-        middle.addWidget(self.cross)
+        middle.addWidget(self.matrix, 0)
         right.addWidget(ViewFrame(self.side), 4)
-        right.addWidget(ViewFrame(self.top), 6)
+        right.addWidget(ViewFrame(self.top), 5)
+        right.addWidget(self.cross, 2)
+        for column in (left, middle, right):
+            column.setSpacing(10)
         body = QtWidgets.QHBoxLayout()
         body.setSpacing(12)
         body.addLayout(left, 5)
         body.addLayout(middle, 5)
         body.addLayout(right, 6)
+        # the parameters live in a sidebar on the right: hidden until the header button asks for it, no space taken meanwhile
+        self.sidebar = QtWidgets.QScrollArea()
+        self.sidebar.setWidgetResizable(True)
+        self.sidebar.setFrameShape(QtWidgets.QFrame.NoFrame)
+        self.sidebar.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarAlwaysOff)
+        self.sidebar.setFixedWidth(360)
+        self.sidebar.setWidget(self.params_panel)
+        self.sidebar.setVisible(False)
+        body.addWidget(self.sidebar)
 
         layout = QtWidgets.QVBoxLayout(self)
         layout.setContentsMargins(14, 12, 14, 12)
@@ -319,16 +336,13 @@ class MonitorWindow(QtWidgets.QWidget):
         layout.addLayout(header)
         body_widget = QtWidgets.QWidget()
         body_widget.setLayout(body)
-        body_widget.setMinimumHeight(1120 if node.control else 1020)          # smaller screens scroll instead of squeezing the cards
         body.setContentsMargins(0, 0, 6, 0)
         scroll = QtWidgets.QScrollArea()
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QtWidgets.QFrame.NoFrame)
         scroll.setWidget(body_widget)
         layout.addWidget(scroll, 1)
-        layout.addWidget(self.params_panel)
-        if node.control:                            # the real-robot window needs the height more than the settings
-            self.params_panel.setChecked(False)
+        self.params_button.toggled.connect(self.sidebar.setVisible)
 
         # wiring
         panel = self.params_panel

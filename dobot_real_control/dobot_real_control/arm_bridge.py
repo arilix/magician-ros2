@@ -99,6 +99,9 @@ class ArmBridge(Node):
         self.validator_theta3 = tuple(float(v) for v in p('validator_theta3_deg', list(sf.HARD_THETA3_DEG)).value)
         self.grip_keep_compressor = bool(p('gripper_keep_compressor', False).value)    # same as the Control Panel buttons
         self.grip_tolerance = float(p('gripper_tolerance_m', 0.003).value)
+        # False: the gripper slider is ignored. The monitor window runs the pneumatics itself (partial strokes), and the
+        # open / close switch of this bridge would then fight it (it closed the jaws again after a partial opening).
+        self.follow_gripper_slider = bool(p('gripper_slider', True).value)
 
         self.safety = None
         self.present = {}                   # joint name -> position [rad], relative J3
@@ -239,7 +242,7 @@ class ArmBridge(Node):
             return
         everything = dict(zip(msg.joint_names, point.positions))
         command = {name: position for name, position in everything.items() if name in JOINTS}
-        grip = everything.get(GRIPPER)
+        grip = everything.get(GRIPPER) if self.follow_gripper_slider else None
         raw = tuple(command.get(j) for j in JOINTS)
         self._follow_sliders(command, grip, q)
         if grip is not None and self.grip_honored:   # the gripper slider is a switch with a dead zone in between

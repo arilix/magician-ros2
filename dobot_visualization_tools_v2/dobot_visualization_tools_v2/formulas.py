@@ -6,7 +6,7 @@ from .numfmt import fmt
 from . import theme
 
 
-def formulas_html(snap, params, j3_mode, flash, now, pneumatics=None):
+def formulas_html(snap, params, j3_mode, flash, now, pneumatics=None, line_height=150):
     def n(key, value, decimals=2, suffix=''):
         text = fmt(value, decimals) + suffix
         return f'<span style="color:{flash.colour(key, text, now)}">{text}</span>'
@@ -32,11 +32,13 @@ def formulas_html(snap, params, j3_mode, flash, now, pneumatics=None):
     u2 = params.l2 * math.sin(th3)
     rho, z = pose.rho, pose.z
 
+    lh = f'line-height:{line_height}%;'          # Qt does not inherit it: it is set on every block
+
     def head(text):
-        return f'<div style="color:{theme.BLUE}; font-weight:700; margin-top:9px;">{text}</div>'
+        return f'<div style="color:{theme.BLUE}; font-weight:700; margin-top:12px; {lh}">{text}</div>'
 
     def line(text):
-        return f'<div>{text}</div>'
+        return f'<div style="{lh}">{text}</div>'
 
     if j3_mode == J3_RELATIVE:
         theta = (f'θ3 = J2 + J3 = {n("j2", d(j2), 2, "°")} + {sgn("j3", d(j3), 2, "°")} '
@@ -86,4 +88,4 @@ def formulas_html(snap, params, j3_mode, flash, now, pneumatics=None):
         grip = '—' if g is None else f'{n("grip", g * 100, 0)} %'
         rows.append(line(f'g = <b>{grip}</b> <span style="color:{theme.MUTED}">(estimated)</span>'))
         rows.append(line(f'suction = <b>{"—" if suction is None else ("ON" if suction else "OFF")}</b>'))
-    return f'<div style="color:{theme.TEXT}; font-family:{theme.MONO}; font-size:9.5pt;">' + ''.join(rows) + '</div>'
+    return f'<div style="color:{theme.TEXT}; font-family:{theme.MONO}; font-size:11.5pt; line-height:{line_height}%;">' + ''.join(rows) + '</div>'

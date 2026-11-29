@@ -72,6 +72,8 @@ def _build(context):
         Node(package='dobot_real_control', executable='arm_bridge', name='arm_bridge', output='screen',
              parameters=[safety_config,
                          {'motion_enabled': ParameterValue(LaunchConfiguration('motion'), value_type=bool),
+                          # the monitor window owns the pneumatics; with rqt:=true the 5th rqt slider is the gripper switch
+                          'gripper_slider': ParameterValue(LaunchConfiguration('rqt'), value_type=bool),
                           'velocity_ratio': ParameterValue(LaunchConfiguration('velocity_ratio'), value_type=float),
                           'clearance_mm': ParameterValue(LaunchConfiguration('clearance'), value_type=float)}]),
 

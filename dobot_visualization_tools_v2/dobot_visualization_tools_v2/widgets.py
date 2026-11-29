@@ -184,6 +184,8 @@ class _RowsCard(Card):
                 self.bars.append(LimitBar(colours[i]))
                 grid.addWidget(self.bars[i], i + 1, 4)
         grid.setColumnStretch(4, 1)
+        for row in range(1, len(rows) + 1):         # the rows share the height of the card
+            grid.setRowStretch(row, 1)
         self.grid = grid
         self.root.addLayout(grid)
 
@@ -290,6 +292,62 @@ class SwitchBar(QtWidgets.QWidget):
                          self.on_text)
 
 
+class ToggleSwitch(QtWidgets.QWidget):
+    """On / off switch for a device without a sensor (suction cup). Click to flip; it shows the last command.
+    Grey knob in the middle = nothing sent yet."""
+    toggled = QtCore.pyqtSignal(bool)
+
+    def __init__(self, off_text='Off', on_text='On'):
+        super().__init__()
+        self.off_text, self.on_text = off_text, on_text
+        self.value = None                        # None = no command yet
+        self.interactive = False
+        self.setFixedSize(116, 34)
+
+    def set_state(self, state):
+        value = None if state is None else bool(state)
+        if value != self.value:
+            self.value = value
+            self.update()
+
+    def set_interactive(self, on):
+        on = bool(on)
+        if on != self.interactive:
+            self.interactive = on
+            self.setCursor(QtCore.Qt.PointingHandCursor if on else QtCore.Qt.ArrowCursor)
+            self.update()
+
+    def mousePressEvent(self, event):
+        if self.interactive and event.button() == QtCore.Qt.LeftButton:
+            self.toggled.emit(not bool(self.value))
+
+    def paintEvent(self, _event):
+        painter = QtGui.QPainter(self)
+        painter.setRenderHint(QtGui.QPainter.Antialiasing)
+        rect = QtCore.QRectF(1, 3, self.width() - 2, self.height() - 6)
+        on = bool(self.value)
+        track = QtGui.QColor(theme.ACCENT if on else theme.GRID_STRONG)
+        painter.setPen(QtCore.Qt.NoPen)
+        painter.setBrush(track)
+        painter.drawRoundedRect(rect, rect.height() / 2, rect.height() / 2)
+        d = rect.height() - 6
+        x = rect.right() - d - 3 if on else rect.left() + 3
+        if self.value is None:
+            x = rect.center().x() - d / 2
+        painter.setBrush(QtGui.QColor(theme.CARD if self.value is not None else theme.MUTED))
+        painter.drawEllipse(QtCore.QRectF(x, rect.top() + 3, d, d))
+        painter.setFont(mono_font(9))
+        painter.setPen(QtGui.QColor('#ffffff' if on else theme.MUTED))
+        if self.value is None:
+            painter.setPen(QtGui.QColor(theme.MUTED))
+            painter.drawText(QtCore.QRectF(rect.left() + 10, rect.top(), 30, rect.height()), QtCore.Qt.AlignLeft | QtCore.Qt.AlignVCenter, self.off_text)
+            painter.drawText(QtCore.QRectF(rect.right() - 40, rect.top(), 30, rect.height()), QtCore.Qt.AlignRight | QtCore.Qt.AlignVCenter, self.on_text)
+        elif on:
+            painter.drawText(QtCore.QRectF(rect.left() + 10, rect.top(), 40, rect.height()), QtCore.Qt.AlignLeft | QtCore.Qt.AlignVCenter, self.on_text)
+        else:
+            painter.drawText(QtCore.QRectF(rect.right() - 50, rect.top(), 40, rect.height()), QtCore.Qt.AlignRight | QtCore.Qt.AlignVCenter, self.off_text)
+
+
 class JointsCard(_RowsCard):
     def __init__(self):
         super().__init__('joint', 'Joints', 'angles in degrees', JOINT_TEXT, theme.JOINT_COLORS, True)
@@ -302,11 +360,12 @@ class JointsCard(_RowsCard):
         bars, texts = [], []
         for k, (name, sub, off, on, continuous) in enumerate(rows):
             row = 5 + k
+            self.grid.setRowStretch(row, 1)
             self.grid.addWidget(_label(self._name_html(name, sub, theme.JOINT_COLORS[0], True)), row, 0)
             text = _label('', align=RIGHT_CENTER, colour=theme.MUTED, size=9)
             self.grid.addWidget(text, row, 1, 1, 3)
-            bar = SwitchBar(off, on, continuous)
-            self.grid.addWidget(bar, row, 4)
+            bar = SwitchBar(off, on, True) if continuous else ToggleSwitch(off, on)
+            self.grid.addWidget(bar, row, 4, QtCore.Qt.AlignLeft | QtCore.Qt.AlignVCenter if not continuous else QtCore.Qt.Alignment())
             bars.append(bar)
             texts.append(text)
         self.gripper_bar, self.suction_bar = bars
@@ -335,6 +394,7 @@ class TcpCard(_RowsCard):
         self.pneumatic_values = []
         for k, (name, unit) in enumerate((('Gripper', '%'), ('Suction', ''))):
             row = 5 + k
+            self.grid.setRowStretch(row, 1)
             self.grid.addWidget(_label(self._name_html(name, unit, theme.BLUE, False)), row, 0)
             value = _label(align=RIGHT_CENTER, mono=12)
             note = _label(align=RIGHT_CENTER, colour=theme.MUTED, mono=9)
@@ -412,7 +472,8 @@ class FormulasCard(Card):
         self._last = None
 
     def refresh(self, snap, params, j3_mode, flash, now, pneumatics=None):
-        html = formulas_html(snap, params, j3_mode, flash, now, pneumatics)
+        # fewer lines (no pneumatics section) -> more space between the lines, so that the card is always filled
+        html = formulas_html(snap, params, j3_mode, flash, now, pneumatics, 128 if pneumatics is not None else 150)
         if html != self._last:
             self._last = html
             self.body.setText(html)
@@ -468,7 +529,8 @@ class CrossCheckCard(Card):
         self.button.setEnabled(snap.driver is not None)
 
 
-class ParamsPanel(QtWidgets.QGroupBox):
+class ParamsPanel(QtWidgets.QFrame):
+    """Parameters and connection settings, laid out as a narrow vertical form for the sidebar of the window."""
     params_changed = QtCore.pyqtSignal(object)
     j3_mode_changed = QtCore.pyqtSignal(str)
     units_changed = QtCore.pyqtSignal(str)
@@ -479,27 +541,29 @@ class ParamsPanel(QtWidgets.QGroupBox):
     region_toggled = QtCore.pyqtSignal(bool)
 
     def __init__(self, params, j3_mode, units, joint_topic, tcp_topic, joint_names, region_option=False):
-        super().__init__('Parameters && connection')      # '&&' = a literal ampersand (a single '&' is a mnemonic)
-        self.setCheckable(True)
-        self.setChecked(True)
-        inner = QtWidgets.QWidget()
-        inner.setStyleSheet('background: transparent;')
-        outer = QtWidgets.QVBoxLayout(self)
-        outer.setContentsMargins(6, 4, 6, 4)
-        outer.addWidget(inner)
-        self.toggled.connect(inner.setVisible)
+        super().__init__()
+        self.setObjectName('card')
+        root = QtWidgets.QVBoxLayout(self)
+        root.setContentsMargins(14, 12, 14, 12)
+        root.setSpacing(8)
+        root.addWidget(_label('<span style="font-weight:600;">Parameters &amp; connection</span>', size=10))
 
-        grid = QtWidgets.QGridLayout(inner)
-        grid.setHorizontalSpacing(10)
-        grid.setVerticalSpacing(8)
+        def section(text):
+            root.addSpacing(4)
+            root.addWidget(_label(text, colour=theme.MUTED, size=8.5))
 
-        def caption(text):
-            return _label(text, colour=theme.MUTED)
+        def field(caption, widget):
+            row = QtWidgets.QVBoxLayout()
+            row.setSpacing(2)
+            row.addWidget(_label(caption, colour=theme.MUTED, size=9))
+            row.addWidget(widget)
+            root.addLayout(row)
 
+        section('ARM GEOMETRY')
         self.spins = {}
-        fields = (('l1', 'L<sub>1</sub> rear arm'), ('l2', 'L<sub>2</sub> forearm'), ('h', 'H height of J2'),
-                  ('dx', 'd<sub>x</sub> TCP offset'), ('dz', 'd<sub>z</sub> TCP offset'))
-        for k, (name, text) in enumerate(fields):
+        fields = (('l1', 'L<sub>1</sub>  rear arm'), ('l2', 'L<sub>2</sub>  forearm'), ('h', 'H  height of J2'),
+                  ('dx', 'd<sub>x</sub>  TCP offset'), ('dz', 'd<sub>z</sub>  TCP offset'))
+        for name, text in fields:
             spin = QtWidgets.QDoubleSpinBox()
             spin.setRange(-1000.0, 1000.0)
             spin.setDecimals(2)
@@ -509,9 +573,9 @@ class ParamsPanel(QtWidgets.QGroupBox):
             spin.setValue(getattr(params, name))
             spin.valueChanged.connect(self._emit_params)
             self.spins[name] = spin
-            grid.addWidget(caption(text), 0, 2 * k)
-            grid.addWidget(spin, 0, 2 * k + 1)
+            field(text, spin)
 
+        section('JOINTS')
         self.mode = QtWidgets.QComboBox()
         for key, text in J3_MODES.items():
             self.mode.addItem(text, key)
@@ -525,45 +589,41 @@ class ParamsPanel(QtWidgets.QGroupBox):
         for key, (text, _) in LIMIT_PRESETS.items():
             self.limits.addItem(text, key)
         self.limits.currentIndexChanged.connect(lambda _: self.limits_changed.emit(self.limits.currentData()))
-        grid.addWidget(caption('Mode J3'), 1, 0)
-        grid.addWidget(self.mode, 1, 1, 1, 3)
-        grid.addWidget(caption('Joint units'), 1, 4)
-        grid.addWidget(self.units, 1, 5)
-        grid.addWidget(caption('Joint limits'), 1, 6)
-        grid.addWidget(self.limits, 1, 7, 1, 3)
+        for widget in (self.mode, self.limits):
+            widget.setSizeAdjustPolicy(QtWidgets.QComboBox.AdjustToMinimumContentsLengthWithIcon)
+            widget.setMinimumContentsLength(10)
+        field('J3 mode', self.mode)
+        field('Joint units', self.units)
+        field('Joint limits', self.limits)
 
+        section('CONNECTION')
         self.joint_topic = QtWidgets.QLineEdit(joint_topic)
         self.tcp_topic = QtWidgets.QLineEdit(tcp_topic)
         self.joint_names = QtWidgets.QLineEdit(joint_names)
-        self.joint_names.setPlaceholderText('empty = automatic; or 4 names separated by commas (J1, J2, J3, J4)')
-        grid.addWidget(caption('Joint topic'), 2, 0)
-        grid.addWidget(self.joint_topic, 2, 1, 1, 3)
-        grid.addWidget(caption('TCP topic'), 2, 4)
-        grid.addWidget(self.tcp_topic, 2, 5)
-        grid.addWidget(caption('Joint names'), 2, 6)
-        grid.addWidget(self.joint_names, 2, 7, 1, 3)
-
+        self.joint_names.setPlaceholderText('empty = automatic')
+        self.joint_names.setToolTip('empty = automatic; or 4 names separated by commas (J1, J2, J3, J4)')
+        field('Joint topic', self.joint_topic)
+        field('TCP topic', self.tcp_topic)
+        field('Joint names', self.joint_names)
         apply_button = QtWidgets.QPushButton('Apply topics')
         apply_button.clicked.connect(lambda: self.topics_applied.emit(
             self.joint_topic.text().strip(), self.tcp_topic.text().strip(), self.joint_names.text()))
+        root.addWidget(apply_button)
+
+        section('DISPLAY')
         trail = QtWidgets.QCheckBox('Show TCP trail')
         trail.setChecked(True)
         trail.toggled.connect(self.trail_toggled)
         clear = QtWidgets.QPushButton('Clear trail')
         clear.clicked.connect(self.trail_cleared)
-        row = QtWidgets.QHBoxLayout()
-        row.addWidget(apply_button)
-        row.addWidget(trail)
-        row.addWidget(clear)
+        root.addWidget(trail)
+        root.addWidget(clear)
         if region_option:
             region = QtWidgets.QCheckBox('Show reachable region')
             region.setChecked(True)
             region.toggled.connect(self.region_toggled)
-            row.addWidget(region)
-        row.addStretch(1)
-        grid.addLayout(row, 3, 0, 1, 10)
-        for column in (1, 3, 5, 7, 9):
-            grid.setColumnStretch(column, 1)
+            root.addWidget(region)
+        root.addStretch(1)
 
     def _emit_params(self):
         self.params_changed.emit(ArmParams(**{k: s.value() for k, s in self.spins.items()}))

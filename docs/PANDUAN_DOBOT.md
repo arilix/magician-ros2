@@ -183,19 +183,19 @@ Robot tidak punya sensor rahang. **Periksa hasilnya dengan mata.**
 
 ### C3. Suction cup
 
-Baris **Suction**. Seret ke **On** atau **Off** lalu lepas. Hanya dua posisi (tidak ada pengaturan kekuatan). Pakai
-hanya bila tool suction terpasang. Nilainya tampil di kartu TCP (baris Suction).
+Baris **Suction**. Klik toggle **Off / On** (tiap klik membalik keadaannya). Hanya dua keadaan (tidak ada pengaturan
+kekuatan). Pakai hanya bila tool suction terpasang; dengan gripper terpasang, toggle ini hanya menyalakan pompa. Nilainya tampil di kartu TCP (baris Suction).
 
 ### C4. Tema terang atau gelap
 
-Tombol **Light mode / Dark mode** di kanan atas. Pilihan diingat. Jendela berkedip sebentar saat berganti.
+Toggle **Light / Dark** di kanan atas (biru = Dark). Pilihan diingat. Jendela berkedip sebentar saat berganti.
 
 ### C5. Fitur lain di monitor
 
 - **Freeze**: membekukan tampilan. **Set reference**: titik acuan untuk kolom "Δ from reference".
 - Kartu **TCP position**: posisi ujung gripper (X, Y, Z, rotasi) dalam mm.
-- Panel **Parameters & connection** di bawah terlipat secara default; klik judulnya untuk membuka.
-- Seluruh isi jendela bisa di-scroll.
+- **Parameters & connection** ada di sidebar kanan, tersembunyi secara default; buka dan tutup dengan tombol **Parameters** di header.
+- Tiga kolom mengisi seluruh jendela; scroll hanya muncul di layar yang sangat kecil.
 
 ---
 

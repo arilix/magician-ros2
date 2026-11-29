@@ -9,7 +9,12 @@ Fork dari [`jkaniuka/magician_ros2`](https://github.com/jkaniuka/magician_ros2) 
 |---|---|
 | ![Dashboard gelap](docs/images/dashboard_dark.png) | ![Dashboard terang](docs/images/dashboard_light.png) |
 
-*Dashboard dengan robot palsu: bar J1–J4, Gripper (40 %) dan Suction (ON) bisa diseret; nilainya tampil juga di kartu TCP dan di rumus ⑥.*
+*Dashboard dengan robot palsu: bar J1–J4 dan Gripper bisa diseret, Suction dan tema Light/Dark berupa toggle; nilai pneumatik
+tampil juga di kartu TCP dan di rumus ⑥.*
+
+![Dashboard dengan sidebar Parameters](docs/images/dashboard_sidebar.png)
+
+*Tombol **Parameters** di header membuka sidebar pengaturan di kanan; saat tertutup ia tidak memakai ruang sama sekali.*
 
 ## Apa yang ada di sini
 
@@ -17,7 +22,7 @@ Fork dari [`jkaniuka/magician_ros2`](https://github.com/jkaniuka/magician_ros2) 
 |---|---|
 | Stack kontrol (upstream) | Driver, gerak point-to-point, homing, kinematika, gripper, suction, diagnostik, RViz |
 | `dobot_real_control` | Menggerakkan robot asli lewat slider dengan **mode aman** (batas sendi, batas meja, batas kecepatan) |
-| `dobot_visualization_tools_v2` | Monitor forward kinematics, model 3D, reachable region, dan **kontrol langsung**: slider sendi, gripper, suction, motion, STOP, tema terang/gelap |
+| `dobot_visualization_tools_v2` | Monitor forward kinematics, model 3D, reachable region, dan **kontrol langsung**: bar sendi, slider gripper, toggle suction, motion, STOP, sidebar parameter, toggle tema terang/gelap |
 | `dobot_gazebo` | Simulasi Gazebo dengan slider rqt (belum disiapkan di mesin ini) |
 | `dobot_hand_teleop` | Teleoperasi dengan pose tangan (webcam) untuk robot simulasi |
 

@@ -333,16 +333,19 @@ menggerakkan robot. Tanpa `control`, ia murni pembaca dan tidak pernah mengirim 
 
 ### 6.1 Tata letak
 
+Tiga kolom yang mengisi seluruh jendela dari atas sampai bawah, tanpa strip kosong dan tanpa scroll pada layar 1080p
+(tinggi tiap kartu dibagi sesuai isinya; scroll hanya muncul bila layar jauh lebih kecil).
+
 | Area | Isi |
 |---|---|
-| Header | Judul, lencana **LIVE n Hz / NO DATA / FROZEN**, tombol **Freeze**, **Set reference**, dan **Light mode / Dark mode** |
-| Kolom kiri | Kartu **Joints** (J1–J4, plus Gripper dan Suction bila kontrol aktif), kartu **Control**, kartu **TCP position** (X, Y, Z, r, plus nilai Gripper dalam % dan Suction ON/OFF bila kontrol aktif), kartu matriks transformasi |
-| Kolom tengah | Rumus FK dengan nilai langsung (①–⑤ kinematika; ⑥ nilai pneumatik bila kontrol aktif), panel **Cross-check** (FK vs topik driver vs rantai URDF) |
-| Kolom kanan | **Side view** (bidang ρ–z) dan **Top view** (bidang x–y) dengan model robot dari mesh URDF dan reachable region |
-| Bawah | Panel **Parameters & connection**: panjang lengan, mode J3, satuan, batas sendi, topik, nama sendi, jejak TCP, region |
+| Header | Judul, lencana **LIVE n Hz / NO DATA / FROZEN**, tombol **Freeze**, **Set reference**, tombol **Parameters** (membuka sidebar), dan toggle **Light / Dark** |
+| Kolom kiri | Kartu **Joints** (J1–J4, plus Gripper dan Suction bila kontrol aktif), kartu **Control** (ringkas, satu baris), kartu **TCP position** (X, Y, Z, r, plus nilai Gripper dalam % dan Suction ON/OFF bila kontrol aktif) |
+| Kolom tengah | **Rumus FK** dengan nilai langsung (①–⑤ kinematika; ⑥ pneumatik bila kontrol aktif) dan kartu **matriks transformasi** |
+| Kolom kanan | **Side view** (bidang ρ–z), **Top view** (bidang x–y) dengan model robot dari mesh URDF dan reachable region, dan panel **Cross-check** (FK vs topik driver vs rantai URDF) |
+| **Sidebar** Parameters & connection | Tersembunyi secara default dan tidak memakai ruang; tombol **Parameters** di header membukanya sebagai panel selebar 360 px di kanan. Isi, per bagian: *Arm geometry* (L1, L2, H, dx, dz), *Joints* (mode J3, satuan, preset batas), *Connection* (topik sendi, topik TCP, nama sendi, Apply topics), *Display* (jejak TCP, region) |
 
-Seluruh isi jendela dapat di-scroll, sehingga muat di layar 1080p. Dengan kontrol aktif, panel Parameters & connection
-terlipat secara default (klik judulnya untuk membuka). Jejak TCP dan reachable region dapat disembunyikan.
+Agar tidak ada ruang terbuang: baris-baris di kartu Joints dan TCP membagi tinggi kartunya, dan jarak antarbaris pada rumus FK
+menyesuaikan diri (lebih longgar bila bagian ⑥ tidak ada) supaya kartunya selalu terisi. Jejak TCP dan reachable region dapat disembunyikan.
 
 ### 6.2 Kartu Joints
 
@@ -415,7 +418,7 @@ sebelumnya selama masih berjalan, lalu dari pose sekarang. Konstanta ada di `mon
 
 ### 6.6 Tema terang dan gelap
 
-- Tombol di kanan atas berganti **Light mode / Dark mode**. Pilihan disimpan lewat `QSettings('dobot_tools', 'fk_monitor')`
+- Toggle **Light / Dark** di kanan atas (biru = Dark). Pilihan disimpan lewat `QSettings('dobot_tools', 'fk_monitor')`
   (kunci `mode`) dan dipakai pada sesi berikutnya. Bawaan: gelap.
 - Saat diganti, jendela dibuat ulang (berkedip sebentar). Model robot dan status Freeze dipertahankan.
 - Gaya: permukaan netral, satu warna aksen biru, warna hanya untuk arti tertentu (batas, alarm, hidup/mati data).
@@ -489,11 +492,24 @@ Gripper memakai layanan langsung, sehingga **berfungsi walau motion mati**. Tida
 `arm_bridge`, karena monitor tidak mengubah nilai sendi gripper pada pesan trajektori (dikirim sama dengan nilai
 sekarang).
 
-### 7.2 Slider Suction (dua posisi)
+### 7.2 Toggle Suction (Off / On)
 
-Seret dari **Off** ke **On** (atau sebaliknya) lalu lepas. Memanggil `/dobot_suction_cup_service`. Layanan ini hanya
+Klik toggle **Off / On** di baris Suction (kartu Joints); tiap klik membalik keadaannya. Memanggil `/dobot_suction_cup_service`.
+Abu-abu di tengah = belum ada perintah. Layanan ini hanya
 menerima `enable_suction` true/false, jadi **kekuatan hisap tidak bisa diatur**. Pakai hanya bila tool suction
 terpasang (`MAGICIAN_TOOL=suction_cup`).
+
+### 7.2a Kenapa gripper kadang menutup sendiri setelah dibuka sebagian (sudah diperbaiki)
+
+`arm_bridge` punya logika bawaan: slider gripper adalah saklar buka/tutup dengan zona mati (di atas 10 mm = open, di bawah
+3,5 mm = close), dan ia membandingkan perintah terakhirnya dengan posisi rahang. Saat dashboard membuka gripper sebagian
+sampai lewat separuh, bridge membaca rahang sebagai "open" padahal masih menyimpan perintah "close", lalu **mengirim CLOSE
+sendiri**. Terbukti di simulasi: setiap geseran sebagian ke arah buka diikuti log `gripper CLOSE` dari bridge.
+
+Perbaikan: parameter `gripper_slider` pada `arm_bridge` (default `true`, perilaku lama). `real_robot_sliders.launch.py`
+mengaturnya `false` kecuali `rqt:=true`, sehingga dashboard memegang pneumatik sendiri. Setelah itu log bridge tidak lagi
+memuat perintah gripper. **Pada robot fisik** penyebabnya bisa berbeda (pompa langsung dimatikan setelah dorongan sehingga
+rahang mengendur); itu belum diuji.
 
 ### 7.3 Layanan terkait
 
@@ -557,7 +573,7 @@ bawaannya adalah **rentang tersempit dikurangi margin 2°** (`dobot_real_control
   `/PTP_action` tanpa lewat bridge. Validator stack hanya memeriksa rentang lebarnya.
 - Tinggi meja diambil dari URDF (131,3 mm di bawah poros bahu). Bila robot berdiri di atas dudukan, naikkan `clearance`.
 
-Parameter `arm_bridge`: `motion_enabled`, `velocity_ratio`, `velocity_ratio_min`, `acceleration_ratio`, `clearance_mm`,
+Parameter `arm_bridge`: `gripper_slider`, `motion_enabled`, `velocity_ratio`, `velocity_ratio_min`, `acceleration_ratio`, `clearance_mm`,
 `deadband_deg`, `arm_tolerance_deg`, `slider_moved_deg`, `debounce_s`, `max_wait_s`, `settle_s`, `min_goal_time_s`,
 `require_in_range`, `tip_below_flange_mm`, `gripper_keep_compressor`, `gripper_tolerance_m`, serta rentang aman di
 `safety.yaml` (`safe_limits_deg`, `safe_theta3_deg`, `safety_margin_deg`, `validator_limits_deg`, `validator_theta3_deg`).
@@ -669,13 +685,14 @@ Hasil `git status` pada repo (di luar perubahan upstream dan fork sebelumnya):
 | `dobot_visualization_tools_v2/dobot_visualization_tools_v2/control.py` *(baru)* | Kartu Control: status, Enable/Disable motion, STOP |
 | `.../monitor.py` | Parameter `control`; publisher trajektori, klien layanan, langganan status bridge; logika sinkronisasi+burst; slider sendi; gripper dan suction; dialog konfirmasi; ringkasan status; area scroll; tema terang/gelap dengan pembuatan ulang jendela; langganan ulang `/robot_description` |
 | `.../formulas.py` | (selain memakai warna tema) bagian ⑥ Pneumatics pada rumus FK |
-| `.../widgets.py` | `LimitBar` menjadi slider yang bisa diseret; `SwitchBar` (gripper kontinu, suction dua posisi); `JointsCard.add_pneumatics()`; `TcpCard.add_pneumatics()` (nilai Gripper dalam % dan Suction ON/OFF di kartu TCP); gaya kartu yang lebih tenang |
+| `.../widgets.py` | `LimitBar` menjadi slider yang bisa diseret; `SwitchBar` (gripper kontinu); `ToggleSwitch` (suction Off/On dan tema Light/Dark); `ParamsPanel` menjadi form vertikal untuk sidebar; `JointsCard.add_pneumatics()`; `TcpCard.add_pneumatics()` (nilai Gripper dalam % dan Suction ON/OFF di kartu TCP); gaya kartu yang lebih tenang |
 | `.../theme.py` | Dua palet (gelap/terang), `set_mode()`, gaya Qt baru, `Flash` memakai warna aksen |
 | `.../formulas.py` | Memakai warna dari `theme` saat dipanggil, bukan saat import (agar tema berganti) |
 | `.../gl_view.py` | Warna region, label, dan outline mengikuti tema |
 | `dobot_visualization_tools_v2/launch/visualization_v3.launch.py` | Argumen `control` (default `false`) |
 | `dobot_visualization_tools_v2/package.xml` | `exec_depend`: `std_srvs`, `trajectory_msgs`, `dobot_msgs` |
-| `dobot_real_control/launch/real_robot_sliders.launch.py` | Meneruskan `control: 'true'` ke monitor; argumen `rqt` (default `false`) |
+| `dobot_real_control/launch/real_robot_sliders.launch.py` | Meneruskan `control: 'true'` ke monitor; argumen `rqt` (default `false`); `gripper_slider` bridge mengikuti `rqt` |
+| `dobot_real_control/dobot_real_control/arm_bridge.py` | Parameter `gripper_slider` (default `true`); bila `false`, slider gripper diabaikan |
 | `dobot_real_control/test/fake_dobot.py` | Layanan gripper sebagian dan suction untuk simulasi |
 | `docs/images/dashboard_dark.png`, `dashboard_light.png` *(baru)* | Screenshot dashboard terbaru (robot palsu, gripper 40 %, suction ON) |
 | `dobot_msgs/srv/GripperMove.srv` *(baru)* dan `CMakeLists.txt` | Service gripper setengah langkah |
