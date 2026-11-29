@@ -501,7 +501,7 @@ class MonitorWindow(QtWidgets.QWidget):
             status += f'<br><span style="color:{theme.MUTED}">{node.reply[:110]}</span>'
         usable = snap is not None and node.joint_topic == 'joint_states' and all(
             name in snap.positions for name in URDF_JOINTS)
-        self.control_card.refresh(status, colour, motion_on)
+        self.control_card.refresh(status, colour, motion_on, known=bool(text))
         joints = self.joints
         joints.gripper_bar.set_state(node.gripper_pos)
         joints.suction_bar.set_state(node.suction_on)

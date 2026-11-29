@@ -37,7 +37,7 @@ ros2 launch dobot_real_control real_robot_sliders.launch.py       # robot asli, 
 ros2 service call /dobot_homing_service dobot_msgs/srv/ExecuteHomingProcedure   # homing (robot baru dinyalakan)
 ```
 
-Lalu di jendela monitor (dashboard): **Enable motion**, seret bar slider sendi. **STOP** untuk berhenti.
+Lalu di jendela monitor (dashboard): nyalakan toggle **Motion**, lalu seret bar slider sendi. **STOP** untuk berhenti.
 Jendela rqt tidak lagi dibuka secara default; tambahkan `rqt:=true` bila mau.
 
 ### Tanpa robot (simulasi)
@@ -50,7 +50,7 @@ python3 dobot_real_control/test/fake_dobot.py --ros-args -p initial:="[0.0, 20.0
 ros2 launch dobot_real_control real_robot_sliders.launch.py bringup:=false
 ```
 
-Lalu **Enable motion** di dashboard. Robot palsu hanya menguji logika kontrol dan batas software; ia tidak meniru batas mekanik
+Lalu nyalakan toggle **Motion** di dashboard. Robot palsu hanya menguji logika kontrol dan batas software; ia tidak meniru batas mekanik
 atau suara motor menggeret. Untuk sekadar melihat model 3D: `ros2 launch dobot_description display.launch.py gui:=true`.
 
 ## Dokumentasi

@@ -293,16 +293,22 @@ class SwitchBar(QtWidgets.QWidget):
 
 
 class ToggleSwitch(QtWidgets.QWidget):
-    """On / off switch for a device without a sensor (suction cup). Click to flip; it shows the last command.
-    Grey knob in the middle = nothing sent yet."""
+    """On / off switch for a device without a sensor (suction cup), also used for the theme and for the motion switch.
+    Click to flip; it shows the last command. A grey knob = nothing sent yet (drawn like Off)."""
     toggled = QtCore.pyqtSignal(bool)
 
-    def __init__(self, off_text='Off', on_text='On'):
+    KNOB = 22                                    # diameter of the knob (the track is 28 px high)
+
+    def __init__(self, off_text='Off', on_text='On', width=None):
         super().__init__()
         self.off_text, self.on_text = off_text, on_text
         self.value = None                        # None = no command yet
         self.interactive = False
-        self.setFixedSize(116, 34)
+        if width is None:                        # just as wide as the longer word needs (+ the knob and some padding)
+            metrics = QtGui.QFontMetrics(mono_font(9))
+            text = max(metrics.horizontalAdvance(off_text), metrics.horizontalAdvance(on_text))
+            width = text + self.KNOB + 30
+        self.setFixedSize(width, 34)
 
     def set_state(self, state):
         value = None if state is None else bool(state)
@@ -331,21 +337,20 @@ class ToggleSwitch(QtWidgets.QWidget):
         painter.setBrush(track)
         painter.drawRoundedRect(rect, rect.height() / 2, rect.height() / 2)
         d = rect.height() - 6
-        x = rect.right() - d - 3 if on else rect.left() + 3
-        if self.value is None:
-            x = rect.center().x() - d / 2
+        x = rect.right() - d - 3 if on else rect.left() + 3      # no command yet: drawn like Off, with a grey knob
         painter.setBrush(QtGui.QColor(theme.CARD if self.value is not None else theme.MUTED))
         painter.drawEllipse(QtCore.QRectF(x, rect.top() + 3, d, d))
         painter.setFont(mono_font(9))
-        painter.setPen(QtGui.QColor('#ffffff' if on else theme.MUTED))
-        if self.value is None:
-            painter.setPen(QtGui.QColor(theme.MUTED))
-            painter.drawText(QtCore.QRectF(rect.left() + 10, rect.top(), 30, rect.height()), QtCore.Qt.AlignLeft | QtCore.Qt.AlignVCenter, self.off_text)
-            painter.drawText(QtCore.QRectF(rect.right() - 40, rect.top(), 30, rect.height()), QtCore.Qt.AlignRight | QtCore.Qt.AlignVCenter, self.on_text)
-        elif on:
-            painter.drawText(QtCore.QRectF(rect.left() + 10, rect.top(), 40, rect.height()), QtCore.Qt.AlignLeft | QtCore.Qt.AlignVCenter, self.on_text)
+        side = QtCore.Qt.AlignVCenter
+        free = rect.width() - d - 12                 # room for the text next to the knob
+        if on:
+            painter.setPen(QtGui.QColor('#ffffff'))
+            painter.drawText(QtCore.QRectF(rect.left() + 10, rect.top(), free, rect.height()),
+                             QtCore.Qt.AlignLeft | side, self.on_text)
         else:
-            painter.drawText(QtCore.QRectF(rect.right() - 50, rect.top(), 40, rect.height()), QtCore.Qt.AlignRight | QtCore.Qt.AlignVCenter, self.off_text)
+            painter.setPen(QtGui.QColor(theme.MUTED))
+            painter.drawText(QtCore.QRectF(rect.right() - 10 - free, rect.top(), free, rect.height()),
+                             QtCore.Qt.AlignRight | side, self.off_text)
 
 
 class JointsCard(_RowsCard):

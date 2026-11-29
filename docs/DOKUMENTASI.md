@@ -280,7 +280,7 @@ Argumen launch:
    ```bash
    ros2 service call /dobot_homing_service dobot_msgs/srv/ExecuteHomingProcedure
    ```
-4. Aktifkan gerak: tombol **Enable motion** di monitor (ada dialog konfirmasi), atau
+4. Aktifkan gerak: toggle **Motion** di monitor (menyalakan memakai dialog konfirmasi), atau
    ```bash
    ros2 service call /arm_bridge/enable std_srvs/srv/SetBool "{data: true}"
    ```
@@ -315,7 +315,7 @@ Untuk mencoba dashboard saat tidak di lab:
    python3 dobot_real_control/test/fake_dobot.py --ros-args -p initial:="[0.0, 20.0, 30.0, 0.0]"
    ros2 launch dobot_real_control real_robot_sliders.launch.py bringup:=false
    ```
-   Lalu **Enable motion** di dashboard dan seret bar. Gerak lewat `arm_bridge` dengan batas yang sama seperti robot asli.
+   Lalu nyalakan toggle **Motion** di dashboard dan seret bar. Gerak lewat `arm_bridge` dengan batas yang sama seperti robot asli.
 2. **Hanya melihat model 3D**: `ros2 launch dobot_description display.launch.py DOF:=4 tool:=gripper gui:=true` (RViz + slider
    `joint_state_publisher_gui`; tidak memakai batas aman).
 3. **Dashboard baca-saja** terhadap sumber apa pun yang memublikasikan `/joint_states`:
@@ -396,7 +396,7 @@ Satu baris status dan dua tombol:
 - Status: `Motion ON · following J1,J2,J3,J4,gripper · goal idle`. Bila ada alarm, tampil `ALARMS [...]` berwarna
   merah. Bila motion mati: `Motion OFF (read only)`. Bila bridge tidak terdengar:
   `arm_bridge: no status (is the real_robot_sliders launch running?)`.
-- **Enable motion / Disable motion**. Saat mengaktifkan, muncul dialog konfirmasi: area sekitar lengan harus kosong
+- Toggle **Motion** (Disable / Enable). Saat diubah ke Enable, muncul dialog konfirmasi: area sekitar lengan harus kosong
   dan lengan harus di dalam rentang aman (homing sudah dilakukan).
 - **STOP** (merah): membatalkan goal dan mematikan mode gerak.
 - Pesan tambahan hanya muncul bila perintah **ditolak** (misalnya `motion ON refused: ...`). Perintah yang berhasil
@@ -682,7 +682,7 @@ Hasil `git status` pada repo (di luar perubahan upstream dan fork sebelumnya):
 
 | Berkas | Perubahan |
 |---|---|
-| `dobot_visualization_tools_v2/dobot_visualization_tools_v2/control.py` *(baru)* | Kartu Control: status, Enable/Disable motion, STOP |
+| `dobot_visualization_tools_v2/dobot_visualization_tools_v2/control.py` *(baru)* | Kartu Control: status, toggle Motion (Off/On), STOP |
 | `.../monitor.py` | Parameter `control`; publisher trajektori, klien layanan, langganan status bridge; logika sinkronisasi+burst; slider sendi; gripper dan suction; dialog konfirmasi; ringkasan status; area scroll; tema terang/gelap dengan pembuatan ulang jendela; langganan ulang `/robot_description` |
 | `.../formulas.py` | (selain memakai warna tema) bagian ⑥ Pneumatics pada rumus FK |
 | `.../widgets.py` | `LimitBar` menjadi slider yang bisa diseret; `SwitchBar` (gripper kontinu); `ToggleSwitch` (suction Off/On dan tema Light/Dark); `ParamsPanel` menjadi form vertikal untuk sidebar; `JointsCard.add_pneumatics()`; `TcpCard.add_pneumatics()` (nilai Gripper dalam % dan Suction ON/OFF di kartu TCP); gaya kartu yang lebih tenang |
@@ -754,8 +754,8 @@ python3 dobot_real_control/test/integration_check.py
 
 | Gejala | Penyebab / solusi |
 |---|---|
-| **`Enable motion` ditolak: `the robot reports alarms [49] (clear them / home the robot first)`** | Alarm `0x49` = *Parallelogram Negative Limitation*: sudut lengan depan terhadap lengan belakang di luar batas. Terjadi pada pose terlipat setelah robot dinyalakan ulang atau ter-reset (USB putus). Jalankan **homing** (`ros2 service call /dobot_homing_service dobot_msgs/srv/ExecuteHomingProcedure`), tunggu lengan berhenti dan LED hijau; `alarms=[]` lalu `Enable motion`. Pada sesi ini homing membersihkan alarm itu. Selama homing, J1 sementara berputar jauh (sekitar −131°) mencari titik nol: wajar. |
-| **`Enable motion` ditolak: `no fresh /joint_states from the robot`** | `state_publisher` mati karena USB putus. Cek `journalctl -k`; restart stack di port baru. |
+| **Menyalakan Motion ditolak: `the robot reports alarms [49] (clear them / home the robot first)`** | Alarm `0x49` = *Parallelogram Negative Limitation*: sudut lengan depan terhadap lengan belakang di luar batas. Terjadi pada pose terlipat setelah robot dinyalakan ulang atau ter-reset (USB putus). Jalankan **homing** (`ros2 service call /dobot_homing_service dobot_msgs/srv/ExecuteHomingProcedure`), tunggu lengan berhenti dan LED hijau; `alarms=[]` lalu nyalakan Motion. Pada sesi ini homing membersihkan alarm itu. Selama homing, J1 sementara berputar jauh (sekitar −131°) mencari titik nol: wajar. |
+| **Menyalakan Motion ditolak: `no fresh /joint_states from the robot`** | `state_publisher` mati karena USB putus. Cek `journalctl -k`; restart stack di port baru. |
 | `SerialException: device reports readiness to read but returned no data` | USB putus lalu muncul lagi (mis. jadi `/dev/ttyUSB1`). Ganti kabel/port, hentikan proses sisa, launch ulang. Bila ada lebih dari satu port: `export DOBOT_PORT=/dev/ttyUSB1`. |
 | `USB disconnect` berulang di log kernel | Pada sesi ini terjadi **belasan kali dalam sekitar satu jam** (17:27 hingga 18:11, beberapa kali sekaligus, port berpindah antara `ttyUSB0` dan `ttyUSB1`, juga antar bus USB). Pola kabel longgar atau catu daya tidak stabil; `cp210x ... status -71` menandakan kabel/kontak buruk. Ganti kabel (pendek, bagus), colok langsung ke laptop, periksa adaptor daya. Port Bus 001 lebih stabil daripada Bus 007 pada mesin ini. |
 | `ModuleNotFoundError: tf_transformations` | `sudo apt install ros-humble-tf-transformations` |

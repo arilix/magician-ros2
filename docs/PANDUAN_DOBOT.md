@@ -118,7 +118,7 @@ ros2 topic echo --once /arm_bridge/status
 Harus berisi `alarms=[]` dan `protection=ready`. Bila belum, tunggu sebentar lalu ulangi.
 
 Kalau muncul **`alarms=[49]`** (limit jajargenjang, biasanya setelah robot dinyalakan ulang atau ter-reset), lanjut ke
-langkah B6: homing akan membersihkannya. Selama alarm aktif, **Enable motion ditolak**.
+langkah B6: homing akan membersihkannya. Selama alarm aktif, **menyalakan Motion ditolak**.
 
 ### B6. Homing (bila robot baru dinyalakan atau ter-reset)
 
@@ -136,7 +136,7 @@ Tunggu sampai lengan berhenti dan LED berhenti berkedip biru lalu hijau (sekitar
 
 Di jendela monitor, kartu **Control**:
 
-1. Klik **Enable motion**.
+1. Klik toggle **Motion** (Disable → Enable).
 2. Baca dialog konfirmasi: area sekitar lengan harus kosong dan homing sudah dilakukan. Klik **Yes**.
 3. Status berubah menjadi `Motion ON · following J1,J2,J3,J4,gripper · goal idle` (titik hijau).
 
@@ -250,7 +250,7 @@ ros2 service call /dobot_suction_cup_service dobot_msgs/srv/SuctionCupControl "{
 
 ### E2. Menonaktifkan gerak
 
-Klik **Disable motion** di monitor.
+Klik toggle **Motion** (Enable → Disable) di monitor; mematikan tidak memakai dialog.
 
 ### E3. Menutup semuanya
 
@@ -277,7 +277,7 @@ Dipakai saat tidak di lab. Robot palsu menggantikan Dobot; tidak perlu USB atau 
    ```bash
    ros2 launch dobot_real_control real_robot_sliders.launch.py bringup:=false
    ```
-4. Di dashboard klik **Enable motion**, lalu seret bar J1–J4, Gripper, dan Suction seperti di Bagian C.
+4. Di dashboard nyalakan toggle **Motion**, lalu seret bar J1–J4, Gripper, dan Suction seperti di Bagian C.
 5. Menutup: `Ctrl+C` di terminal launch, lalu hentikan robot palsu (`kill %1` atau `pgrep -af fake_dobot`).
 
 Hanya melihat model 3D: `ros2 launch dobot_description display.launch.py DOF:=4 tool:=gripper gui:=true`.
@@ -290,8 +290,8 @@ Catatan: robot palsu tidak punya batas mekanik atau suara motor; ia hanya menguj
 
 | Gejala | Yang dilakukan |
 |---|---|
-| **Enable motion ditolak** (`no fresh /joint_states`) atau data berhenti | USB putus. Lihat langkah F1 di bawah. |
-| **Enable motion ditolak** (`the robot reports alarms [49]`) | Lakukan homing (B6). Alarm 49 = limit jajargenjang, muncul di pose terlipat. |
+| **Menyalakan Motion ditolak** (`no fresh /joint_states`) atau data berhenti | USB putus. Lihat langkah F1 di bawah. |
+| **Menyalakan Motion ditolak** (`the robot reports alarms [49]`) | Lakukan homing (B6). Alarm 49 = limit jajargenjang, muncul di pose terlipat. |
 | Bar slider tidak bisa diseret | Pastikan `Motion ON`. Bar juga hanya aktif bila topik `joint_states` dan preset batas `URDF` (bawaan). |
 | "Loading robot model …" tidak hilang | Monitor mencoba lagi tiap 4 detik. Bila tetap gagal, restart jendela monitor (F3). |
 | `ModuleNotFoundError: tf_transformations` | `sudo apt install ros-humble-tf-transformations` |
@@ -335,7 +335,7 @@ Hentikan monitor lama lebih dulu (tutup jendelanya).
 3. ros2 launch dobot_real_control real_robot_sliders.launch.py        (tunggu ±30 detik)
 4. ros2 topic echo --once /arm_bridge/status                          (alarms=[] protection=ready)
 5. ros2 service call /dobot_homing_service dobot_msgs/srv/ExecuteHomingProcedure   (bila baru dinyalakan)
-6. Monitor: Enable motion -> Yes
+6. Monitor: toggle Motion -> Enable -> Yes
 7. Seret bar J1..J4 pelan-pelan; gripper/suction di bar bawahnya
-8. STOP bila perlu; Disable motion bila selesai; Ctrl+C untuk menutup
+8. STOP bila perlu; toggle Motion ke Disable bila selesai; Ctrl+C untuk menutup
 ```
