@@ -1,4 +1,4 @@
-> Salinan **README asli** dari repo ini (dokumentasi upstream jkaniuka/magician_ros2 plus catatan fork). Disimpan di sini utuh sebelum README utama diringkas. Ringkasan proyek ada di [`../README.md`](../README.md), dokumentasi lengkap di [`../DOKUMENTASI.md`](../DOKUMENTASI.md).
+> Salinan **README asli** dari repo ini (dokumentasi upstream jkaniuka/magician_ros2 plus catatan fork). Disimpan di sini utuh sebelum README utama diringkas. Ringkasan proyek ada di [`../README.md`](../README.md), dokumentasi lengkap di [`DOKUMENTASI.md`](DOKUMENTASI.md).
 
 ---
 
@@ -22,7 +22,7 @@ packages below were added on top of it:
 | [`dobot_visualization_tools_v2`](../dobot_visualization_tools_v2/README.md) | FK monitor with URDF meshes, live formulas and cross-checks, and the green **reachable region** in RViz (v2: flange TCP, v3: gripper tip, cut at the table) |
 | [`dobot_hand_teleop`](../dobot_hand_teleop/README.md) | Hand-pose teleoperation (MediaPipe + webcam) of the simulated robot, with a 20 mm cube to grasp |
 | [`dobot_real_control`](../dobot_real_control/README.md) | rqt joint sliders and a gripper slider for the **real** robot through the PTP action server, with a safety mode (narrow joint ranges, table clearance, stale-slider handling) |
-| [`TUTORIAL_SIMULATION_AND_VISUALIZATION.md`](../TUTORIAL_SIMULATION_AND_VISUALIZATION.md) | Step-by-step tutorial for the simulation and the visualization v2/v3 |
+| [`TUTORIAL_SIMULATION_AND_VISUALIZATION.md`](TUTORIAL_SIMULATION_AND_VISUALIZATION.md) | Step-by-step tutorial for the simulation and the visualization v2/v3 |
 | `dobot_driver/dobot_driver/port.py` | Finds the robot's serial port when it is not `/dev/ttyUSB0` (`DOBOT_PORT`, or the only `/dev/ttyUSB*`) |
 
 | rqt sliders (J1–J4 + gripper) | RViz with the reachable region |
@@ -114,7 +114,7 @@ sudo usermod -a -G dialout <username>
 # Relogin or reboot required!
 ```
 
-:warning: The USB port to which Dobot Magician is connected is set by default to **/dev/ttyUSB0** - you can change it in [this file](./dobot_driver/dobot_driver/dobot_handle.py). 
+:warning: The USB port to which Dobot Magician is connected is set by default to **/dev/ttyUSB0** - you can change it in [this file](../dobot_driver/dobot_driver/dobot_handle.py). 
 
 <a name="running"></a>
 ## System startup :robot:

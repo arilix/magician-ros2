@@ -4,11 +4,11 @@ Dokumen ini mencakup semuanya: tujuan proyek, perangkat keras, arsitektur, insta
 dan kontrol, mode aman, referensi topik/service/action, daftar perubahan, hasil uji, masalah yang ditemui beserta
 solusinya, dan batasan yang masih ada.
 
-- Ringkasan singkat: [`README.md`](README.md)
+- Ringkasan singkat: [`README.md`](../README.md)
 - Langkah demi langkah: [`PANDUAN_DOBOT.md`](PANDUAN_DOBOT.md)
-- README asli repo (dokumentasi upstream, utuh): [`docs/UPSTREAM_README.md`](docs/UPSTREAM_README.md)
+- README asli repo (dokumentasi upstream, utuh): [`UPSTREAM_README.md`](UPSTREAM_README.md)
 - Tutorial simulasi dan visualisasi: [`TUTORIAL_SIMULATION_AND_VISUALIZATION.md`](TUTORIAL_SIMULATION_AND_VISUALIZATION.md)
-- README per paket: `dobot_real_control/README.md`, `dobot_visualization_tools_v2/README.md`, `dobot_gazebo/README.md`,
+- README per paket (tetap di foldernya masing-masing): `dobot_real_control/README.md`, `dobot_visualization_tools_v2/README.md`, `dobot_gazebo/README.md`,
   `dobot_hand_teleop/README.md`
 
 ## Daftar isi
@@ -254,7 +254,8 @@ ros2 launch dobot_real_control real_robot_sliders.launch.py          # mode baca
 ros2 launch dobot_real_control real_robot_sliders.launch.py motion:=true   # gerak langsung aktif
 ```
 
-Yang terbuka: **rqt** (slider), **RViz**, dan **monitor FK** (dengan kontrol). Bringup stack (driver, PTP server,
+Yang terbuka: **monitor FK / dashboard** (dengan kontrol) dan **RViz**. rqt hanya terbuka dengan `rqt:=true`; bila rqt dan dashboard
+dipakai bersamaan, nilai slider rqt yang lama bisa terbaca bridge sebagai perintah (mis. J2 turun sendiri ke batas bawah). Bringup stack (driver, PTP server,
 homing, validator, state updater, gripper, suction, diagnostik) ikut dijalankan karena `bringup:=true` secara default.
 
 Argumen launch:
@@ -265,6 +266,7 @@ Argumen launch:
 | `velocity_ratio` | `0.3` | Kecepatan tertinggi (0,01 sampai 1) |
 | `clearance` | `15.0` | Jarak minimum ujung gripper di atas meja (mm) |
 | `tool` | `gripper` | Nilai `MAGICIAN_TOOL` |
+| `rqt` | `false` | Buka juga slider rqt (dashboard sudah bisa menggerakkan robot, jadi rqt tidak perlu) |
 | `rviz`, `region` | `true` | Buka RViz, publikasikan reachable region |
 | `bringup` | `true` | Jalankan stack bringup juga |
 | `allow_network` | `false` | Izinkan tanpa `ROS_LOCALHOST_ONLY` (tidak disarankan) |
@@ -301,6 +303,27 @@ Argumen launch:
   Hentikan sisanya dengan `kill <pid>` sebelum launch ulang, karena proses sisa memegang port serial.
 
 ---
+
+## 5a. Simulasi tanpa robot
+
+Untuk mencoba dashboard saat tidak di lab:
+
+1. **Robot palsu** (`dobot_real_control/test/fake_dobot.py`) menyediakan `/joint_states`, `/dobot_alarms`, `/PTP_action`, layanan gripper
+   penuh, layanan gripper sebagian (`/dobot_gripper_move_service`), dan layanan suction. Perubahan pada fork ini menambahkan dua layanan
+   terakhir. Parameter: `initial` (θ1, θ2, θ3 absolut, θ4 dalam derajat), `alarms` (jangan diberi `[]`, hilangkan saja), `reject`, `grip_initial`.
+   ```bash
+   python3 dobot_real_control/test/fake_dobot.py --ros-args -p initial:="[0.0, 20.0, 30.0, 0.0]"
+   ros2 launch dobot_real_control real_robot_sliders.launch.py bringup:=false
+   ```
+   Lalu **Enable motion** di dashboard dan seret bar. Gerak lewat `arm_bridge` dengan batas yang sama seperti robot asli.
+2. **Hanya melihat model 3D**: `ros2 launch dobot_description display.launch.py DOF:=4 tool:=gripper gui:=true` (RViz + slider
+   `joint_state_publisher_gui`; tidak memakai batas aman).
+3. **Dashboard baca-saja** terhadap sumber apa pun yang memublikasikan `/joint_states`:
+   `ros2 run dobot_visualization_tools_v2 dobot_fk_monitor --ros-args -p tcp_from_gripper:=true -p show_region:=true`.
+
+Diuji dengan robot palsu: seretan bar J1 ke 30° menghasilkan 29,81°; seretan melewati ujung bar berhenti di **88,0°** (batas aman),
+dan goal tercatat di log robot palsu. Robot palsu tidak punya batas mekanik, suara motor, atau sensor, sehingga tidak membuktikan
+apa pun tentang unit fisik. Gazebo (`dobot_gazebo`) belum disiapkan di mesin ini (paket `ros_gz` dan `gz_ros2_control` tidak terpasang).
 
 ## 6. UI monitor dan kontrol
 
@@ -652,7 +675,9 @@ Hasil `git status` pada repo (di luar perubahan upstream dan fork sebelumnya):
 | `.../gl_view.py` | Warna region, label, dan outline mengikuti tema |
 | `dobot_visualization_tools_v2/launch/visualization_v3.launch.py` | Argumen `control` (default `false`) |
 | `dobot_visualization_tools_v2/package.xml` | `exec_depend`: `std_srvs`, `trajectory_msgs`, `dobot_msgs` |
-| `dobot_real_control/launch/real_robot_sliders.launch.py` | Meneruskan `control: 'true'` ke monitor |
+| `dobot_real_control/launch/real_robot_sliders.launch.py` | Meneruskan `control: 'true'` ke monitor; argumen `rqt` (default `false`) |
+| `dobot_real_control/test/fake_dobot.py` | Layanan gripper sebagian dan suction untuk simulasi |
+| `docs/images/dashboard_dark.png`, `dashboard_light.png` *(baru)* | Screenshot dashboard terbaru (robot palsu, gripper 40 %, suction ON) |
 | `dobot_msgs/srv/GripperMove.srv` *(baru)* dan `CMakeLists.txt` | Service gripper setengah langkah |
 | `dobot_end_effector/dobot_end_effector/gripper_server.py` | Service `dobot_gripper_move_service` |
 | `docs/UPSTREAM_README.md` *(baru)* | Salinan utuh README asli |
@@ -758,26 +783,28 @@ sendiri**.
 ├── env.sh                       # environment ROS + PYTHONPATH
 ├── np126/                       # NumPy 1.26.4, pybullet, PyOpenGL (terpisah dari pip user)
 └── magician_ros2/               # repo
-    ├── README.md                # ringkasan proyek
-    ├── DOKUMENTASI.md           # dokumen ini
-    ├── PANDUAN_DOBOT.md         # panduan langkah demi langkah
-    ├── TUTORIAL_SIMULATION_AND_VISUALIZATION.md
-    ├── docs/
+    ├── README.md                # ringkasan proyek (satu-satunya markdown di root)
+    ├── docs/                    # semua dokumentasi proyek
+    │   ├── DOKUMENTASI.md       # dokumen ini
+    │   ├── PANDUAN_DOBOT.md     # panduan langkah demi langkah
+    │   ├── TUTORIAL_SIMULATION_AND_VISUALIZATION.md
     │   ├── UPSTREAM_README.md   # README asli (utuh)
-    │   └── images/
+    │   └── images/              # screenshot (dashboard_dark/light, fk_monitor, rqt_sliders, rviz_reachable_region)
     ├── requirements.txt
     ├── dobot_bringup/  dobot_control_panel/  dobot_demos/  dobot_description/  dobot_diagnostics/
     ├── dobot_driver/  dobot_end_effector/  dobot_homing/  dobot_kinematics/  dobot_motion/
     ├── dobot_msgs/  dobot_state_updater/  dobot_visualization_tools/        # upstream
     ├── dobot_gazebo/  dobot_hand_teleop/                                     # tambahan fork
-    ├── dobot_real_control/      # arm_bridge, safety.yaml, launch, test, tools/check_robot_port.sh
+    ├── dobot_real_control/      # arm_bridge, safety.yaml, launch, test (fake_dobot.py), tools/check_robot_port.sh
     └── dobot_visualization_tools_v2/
         └── dobot_visualization_tools_v2/
             ├── monitor.py  control.py  widgets.py  theme.py  gl_view.py  formulas.py
             ├── model.py  kinematics.py  workspace.py  reachable_region.py  urdf_robot.py  numfmt.py
 ```
 
-Folder `build/`, `install/`, `log/` dihasilkan `colcon build`.
+README tiap paket (`dobot_real_control/README.md`, `dobot_visualization_tools_v2/README.md`, `dobot_gazebo/README.md`,
+`dobot_hand_teleop/README.md`, `dobot_driver/README.md`, `dobot_kinematics/README.md`, `dobot_motion/PTP_motion_types.md`) tetap di
+folder paketnya, mengikuti konvensi paket ROS. Folder `build/`, `install/`, `log/` dihasilkan `colcon build`.
 
 ---
 
@@ -787,4 +814,4 @@ Folder `build/`, `install/`, `log/` dihasilkan `colcon build`.
   ([`jkaniuka/magician_ros2`](https://github.com/jkaniuka/magician_ros2)).
 - Tambahan fork (`dobot_gazebo`, `dobot_visualization_tools_v2`, `dobot_hand_teleop`, `dobot_real_control`, `port.py`)
   dan perubahan pada sesi ini mengikuti lisensi yang sama.
-- Dokumentasi upstream lengkap, termasuk panduan kutipan, tersimpan di [`docs/UPSTREAM_README.md`](docs/UPSTREAM_README.md).
+- Dokumentasi upstream lengkap, termasuk panduan kutipan, tersimpan di [`UPSTREAM_README.md`](UPSTREAM_README.md).

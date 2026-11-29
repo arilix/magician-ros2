@@ -12,7 +12,7 @@ RViz is opened by the visualization launch files (v2 and v3), not by the simulat
 visualization. The visualization only reads topics (`/joint_states`, `/robot_description`) and never sends commands to the
 robot, so it is safe to start at any time once the simulation is up.
 
-![FK monitor](docs/images/fk_monitor.png)
+![FK monitor](images/fk_monitor.png)
 
 *The FK monitor of visualization v3 (screenshot with a simulated robot).*
 
@@ -91,7 +91,7 @@ ros2 launch dobot_visualization_tools_v2 visualization_v2.launch.py
 **Two windows** open: the monitor "Dobot Magician · Forward Kinematics" and RViz showing the robot and a **transparent green
 region**. Without `use_sim_time:=true` RViz also works well with the simulation; add that option if you see TF warnings.
 
-![RViz with the reachable region](docs/images/rviz_reachable_region.png)
+![RViz with the reachable region](images/rviz_reachable_region.png)
 
 Options:
 
@@ -214,7 +214,7 @@ display (Description Topic `/robot_description`) and set the *Fixed Frame* to `m
 ## 9. Hand-pose teleoperation (optional)
 
 The package `dobot_hand_teleop` moves the simulated robot with your hand (MediaPipe + webcam) in a second world with a 20 mm
-cube; see [dobot_hand_teleop/README.md](dobot_hand_teleop/README.md).
+cube; see [dobot_hand_teleop/README.md](../dobot_hand_teleop/README.md).
 
 ```bash
 cd ~/Projects/magician_ros2
@@ -248,5 +248,5 @@ ros2 topic info /dobot_reachable_region_v3
 ```
 
 For the real robot the visualization commands are the same, and the simulation is replaced by the bringup of the real robot
-with rqt sliders: see [dobot_real_control/README.md](dobot_real_control/README.md). Technical documentation of the packages is
+with rqt sliders: see [dobot_real_control/README.md](../dobot_real_control/README.md). Technical documentation of the packages is
 in `dobot_visualization_tools_v2/README.md` and `dobot_gazebo/README.md`.

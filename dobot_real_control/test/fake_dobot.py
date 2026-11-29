@@ -13,7 +13,7 @@ import time
 import rclpy
 from dobot_msgs.action import PointToPoint
 from dobot_msgs.msg import DobotAlarmCodes
-from dobot_msgs.srv import GripperControl
+from dobot_msgs.srv import GripperControl, GripperMove, SuctionCupControl
 from rclpy.action import ActionServer, CancelResponse, GoalResponse
 from rclpy.callback_groups import ReentrantCallbackGroup
 from rclpy.executors import MultiThreadedExecutor
@@ -37,6 +37,10 @@ class FakeDobot(Node):
         self.create_timer(0.1, self._publish_alarms)
         self.create_timer(0.1, self._read_params)
         self.create_service(GripperControl, 'dobot_gripper_service', self._gripper, callback_group=ReentrantCallbackGroup())
+        self.create_service(GripperMove, 'dobot_gripper_move_service', self._gripper_move,
+                            callback_group=ReentrantCallbackGroup())
+        self.create_service(SuctionCupControl, 'dobot_suction_cup_service', self._suction,
+                            callback_group=ReentrantCallbackGroup())
         self.server = ActionServer(self, PointToPoint, 'PTP_action', execute_callback=self._execute,
                                    goal_callback=self._goal, cancel_callback=lambda h: CancelResponse.ACCEPT,
                                    callback_group=ReentrantCallbackGroup())
@@ -64,6 +68,20 @@ class FakeDobot(Node):
         time.sleep(0.5)                                   # like the real service
         self.grip = 0.0135 if request.gripper_state == 'open' else 0.0
         response.success, response.message = True, 'Gripper state has been changed'
+        return response
+
+    def _gripper_move(self, request, response):
+        # partial stroke like the real gripper_server: the jaws travel for duration_s out of a full stroke of 0.5 s
+        self.get_logger().info(f'GRIPPER_MOVE {request.direction} {request.duration_s:.2f} s')
+        time.sleep(min(max(request.duration_s, 0.02), 1.0))
+        step = min(max(request.duration_s, 0.02), 1.0) / 0.5 * 0.0135
+        self.grip = min(0.0135, max(0.0, self.grip + (step if request.direction == 'open' else -step)))
+        response.success, response.message = True, f'{request.direction} for {request.duration_s:.2f} s'
+        return response
+
+    def _suction(self, request, response):
+        self.get_logger().info(f'SUCTION {"ON" if request.enable_suction else "OFF"}')
+        response.success, response.message = True, 'Suction cup state has been changed'
         return response
 
     def _goal(self, request):

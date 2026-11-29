@@ -104,7 +104,7 @@ source ~/Documents/Dobot/env.sh
 ros2 launch dobot_real_control real_robot_sliders.launch.py
 ```
 
-Terbuka tiga jendela: **rqt**, **RViz**, dan **monitor FK**. Awalnya robot **hanya dibaca**, belum bergerak.
+Terbuka dua jendela: **monitor FK (dashboard)** dan **RViz**. rqt tidak ikut dibuka (tambahkan `rqt:=true` bila mau). Awalnya robot **hanya dibaca**, belum bergerak.
 Tunggu sekitar 30 detik sampai lencana monitor menunjukkan **LIVE** dan model robot muncul.
 
 ### B5. Cek status
@@ -203,7 +203,7 @@ Tombol **Light mode / Dark mode** di kanan atas. Pilihan diingat. Jendela berked
 
 ### D1. Slider rqt
 
-Jendela rqt: pastikan tombol power menyala, lalu geser **satu** slider sedikit demi sedikit. Slider kelima adalah
+Jendela rqt (buka dengan `rqt:=true`): pastikan tombol power menyala, lalu geser **satu** slider sedikit demi sedikit. Slider kelima adalah
 gripper (di atas 10 mm = buka, di bawah 3,5 mm = tutup).
 
 ### D2. Perintah terminal (sendi, radian)
@@ -260,6 +260,29 @@ Klik **Disable motion** di monitor.
    pgrep -af "homing_server|trajectory_validator|PTP_server|state_publisher|gripper_server|suction_cup_server|rqt_joint|rviz2"
    ```
 3. Hentikan yang tersisa: `kill <pid>`.
+
+---
+
+## Bagian E2 — Mencoba tanpa robot (simulasi)
+
+Dipakai saat tidak di lab. Robot palsu menggantikan Dobot; tidak perlu USB atau homing.
+
+1. `source ~/Documents/Dobot/env.sh`
+2. Jalankan robot palsu:
+   ```bash
+   cd ~/Documents/Dobot/magician_ros2
+   python3 dobot_real_control/test/fake_dobot.py --ros-args -p initial:="[0.0, 20.0, 30.0, 0.0]" &
+   ```
+3. Jalankan dashboard tanpa bringup:
+   ```bash
+   ros2 launch dobot_real_control real_robot_sliders.launch.py bringup:=false
+   ```
+4. Di dashboard klik **Enable motion**, lalu seret bar J1–J4, Gripper, dan Suction seperti di Bagian C.
+5. Menutup: `Ctrl+C` di terminal launch, lalu hentikan robot palsu (`kill %1` atau `pgrep -af fake_dobot`).
+
+Hanya melihat model 3D: `ros2 launch dobot_description display.launch.py DOF:=4 tool:=gripper gui:=true`.
+
+Catatan: robot palsu tidak punya batas mekanik atau suara motor; ia hanya menguji logika kontrol dan batas software.
 
 ---
 

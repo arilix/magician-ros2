@@ -81,8 +81,10 @@ def _build(context):
             launch_arguments={'rviz': LaunchConfiguration('rviz'), 'region': LaunchConfiguration('region'),
                               'ground_margin': LaunchConfiguration('clearance'), 'control': 'true'}.items()),
 
+        # the monitor window moves the robot itself (drag its bars), so rqt is only opened on request (rqt:=true)
         Node(package='rqt_joint_trajectory_controller', executable='rqt_joint_trajectory_controller',
-             name='rqt_joint_trajectory_controller', output='screen'),
+             name='rqt_joint_trajectory_controller', output='screen',
+             condition=IfCondition(LaunchConfiguration('rqt'))),
     ]
 
 
@@ -92,6 +94,7 @@ def generate_launch_description():
         DeclareLaunchArgument('velocity_ratio', default_value='0.3', description='highest speed (0.01 .. 1)'),
         DeclareLaunchArgument('clearance', default_value='15.0', description='mm of the gripper tip above the table'),
         DeclareLaunchArgument('tool', default_value='gripper', description='MAGICIAN_TOOL'),
+        DeclareLaunchArgument('rqt', default_value='false', description='also open the rqt joint sliders'),
         DeclareLaunchArgument('rviz', default_value='true'),
         DeclareLaunchArgument('region', default_value='true'),
         DeclareLaunchArgument('bringup', default_value='true'),
